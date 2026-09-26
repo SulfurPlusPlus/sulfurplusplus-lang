@@ -10,8 +10,8 @@ All builtins are available globally without import (injected via `injectBuiltins
 
 ### `input(prompt?) -> str`
 ```sfpp
-var name = input("Enter name: ");  // prints prompt, reads line
-var line = input();                 // reads line without prompt
+dyn name = input("Enter name: ");// prints prompt, reads line
+dyn line = input();// reads line without prompt
 ```
 **Native:** `input`  
 **Params:** `args[0]?` — prompt string (printed before reading)  
@@ -19,7 +19,7 @@ var line = input();                 // reads line without prompt
 
 ### `read() -> str`
 ```sfpp
-var line = read();  // alias for input()
+dyn line = read();// alias for input()
 ```
 **Native:** `read`  
 **Returns:** Line from stdin
@@ -53,9 +53,8 @@ delayMicroseconds(500);  // 0.5ms
 
 ### `now() -> int_64`
 ```sfpp
-var start = now();
-// ... work ...
-var elapsed = now() - start;  // microseconds
+dyn start = now();// ... work ...
+dyn elapsed = now() - start;// microseconds
 ```
 **Native:** `now`  
 **Returns:** Microseconds since epoch (high-resolution clock)
@@ -71,7 +70,7 @@ typeOf(3.14)         // "float_64"
 typeOf("hello")      // "str"
 typeOf([1,2,3])      // "list"
 typeOf({a:1})        // "dict"
-typeOf(fn(){})       // "fn"
+typeOf(fn(){})       // "seq"
 typeOf(null)         // "null"
 typeOf(true)         // "bool"
 ```
@@ -417,9 +416,7 @@ arg(-1)       // 3.14159... (PI)
 
 ### `matrix_add(a, b) -> matrix`
 ```sfpp
-var A = [[1,2],[3,4]];
-var B = [[5,6],[7,8]];
-matrix_add(A, B)  // [[6,8],[10,12]]
+list A = [[1,2],[3,4]];list B = [[5,6],[7,8]];matrix_add(A, B)  // [[6,8],[10,12]]
 ```
 **Native:** `matrix_add`  
 **Requires:** Same dimensions, 2D lists of numbers
@@ -555,9 +552,9 @@ Exposed via `std/collections` module.
 | `col_haskey` | `hasKey` | Dict has key? |
 
 ```sfpp
-col_map([1,2,3], fn(x){return x*2;})      // [2,4,6]
-col_filter([1,2,3,4], fn(x){return x>2;}) // [3,4]
-col_reduce([1,2,3], fn(a,b){return a+b;}, 0) // 6
+col_map([1,2,3], seq(x){return x*2;})      // [2,4,6]
+col_filter([1,2,3,4], seq(x){return x>2;}) // [3,4]
+col_reduce([1,2,3], seq(a,b){return a+b;}, 0) // 6
 col_sort([3,1,2])                          // [1,2,3]
 col_keys({a:1, b:2})                       // ["a", "b"]
 ```
@@ -593,7 +590,7 @@ get(obj, ["OBJ_NAME", "PROPS"])  // {OBJ_NAME: "...", PROPS: [...]}
 
 ---
 
-## Terminal / TIO
+## Terminal
 
 ### `Terminal` (dict)
 ```sfpp
@@ -602,36 +599,33 @@ Terminal.Warn   // "<Terminal.Warn>"
 Terminal.Err    // "<Terminal.Err>"
 Terminal.In     // {__stream__: "<Terminal.In>"}
 Terminal.EOL    // "\n"
-Terminal.Return // "<Terminal.Return>"
 ```
 
-Used with stream operator:
+> **⚠️ Deprecation Notice:** The `<<` stream operator syntax is **deprecated** and will be removed in a future version. Use the new function-call syntax instead.
+
+**Old syntax (deprecated):**
 ```sfpp
 Terminal.Out << "Hello" << Terminal.EOL;
 Terminal.Err << "Error!" << Terminal.EOL;
 ```
 
-### `TIO` (dict) — Error/Warning Builders
-
-| Function | Signature | Returns |
-|----------|-----------|---------|
-| `TIO.E` | `E(msg?) -> errorDict` | `{__type__:"TIO_Error", severity:"E", message:...}` |
-| `TIO.FE` | `FE(msg?) -> errorDict` | Fatal error dict |
-| `TIO.W` | `W(msg?) -> warningDict` | Warning dict |
-
-**Builder Functions** (chainable):
+**New syntax (recommended):**
 ```sfpp
-TIO.withCategory(errDict, "NETWORK")    // adds category
-TIO.withCode(errDict, "ERR_001")        // adds code
-TIO.withHint(errDict, "Check connection") // adds hint
-TIO.withContext(errDict, {port: 8080})  // adds context
+Terminal.Out("Hello");
+Terminal.Err("Error!");
 ```
 
+The new syntax is simpler, more consistent with other function calls, and avoids operator precedence confusion. See [Migration Guide](MIGRATION_GUIDE.md) for complete migration instructions.
+
+---
+
+## Error Handling
+
+Use `throw "message"` for error reporting. The TIO error builder system
+has been removed — use simple string throws or throw error dicts directly:
+
 ```sfpp
-throw TIO.E("Connection failed")
-    |> TIO.withCategory("NETWORK")
-    |> TIO.withCode("CONN_001")
-    |> TIO.withHint("Verify server is running");
+throw "Connection failed (NETWORK:CONN_001) — Verify server is running";
 ```
 
 ---
@@ -744,7 +738,7 @@ Available via `std/sys` or `std/hal`:
 | Time/Delay | 4 |
 | Process | 2 |
 | Introspection | 1 (`get`) |
-| Terminal/TIO | 8 |
+| Terminal | 6 |
 | FFI | 9 |
 | Hardware/Sys | 8 |
 | **Total** | **~130+** |

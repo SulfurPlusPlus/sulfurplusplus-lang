@@ -558,7 +558,6 @@ std::cerr << val.toString() << " (type: " << val.typeName() << ")\n";
 
 // Check type
 if (val.isList()) {
-    auto list = val.asList();
-    for (auto& elem : list->elements) { ... }
+    dyn list = val.asList();    for (auto& elem : list->elements) { ... }
 }
 ```

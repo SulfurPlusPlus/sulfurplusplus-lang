@@ -1,7 +1,7 @@
 import std/io as io;
 
 // Test if http_request native works
-var result = http_request("https://httpbin.org/get", {});
+dyn result = http_request("https://httpbin.org/get", {});
 
 io.Terminal.Out << "Result type: " << typeOf(result) << io.Terminal.EOL;
 io.Terminal.Out << "Result: " << toStr(result) << io.Terminal.EOL;

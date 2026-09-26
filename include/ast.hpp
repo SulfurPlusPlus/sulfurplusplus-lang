@@ -11,6 +11,8 @@ struct Stmt;
 using ExprPtr = std::unique_ptr<Expr>;
 using StmtPtr = std::unique_ptr<Stmt>;
 
+struct MatchCase; // forward declaration (used by MatchExpr)
+
 // --- Expression Nodes --------------------------------------------------------
 
 struct IntLitExpr {
@@ -76,6 +78,7 @@ struct AssignExpr {
 struct CallExpr {
   ExprPtr callee;
   std::vector<ExprPtr> args;
+  std::vector<std::pair<std::string, ExprPtr>> namedArgs; // Python-like: name: value
   int line;
 };
 
@@ -116,6 +119,7 @@ struct DictLitExpr {
 
 struct LambdaExpr {
   std::vector<std::pair<std::string, std::string>> params; // name, type
+  std::vector<ExprPtr> paramDefaults;                       // parallel to params (default values)
   std::string retType;
   StmtPtr body;
   int line;
@@ -124,11 +128,18 @@ struct LambdaExpr {
 struct NewExpr {
   std::string className;
   std::vector<ExprPtr> args;
+  std::vector<std::pair<std::string, ExprPtr>> namedArgs; // Python-like: name: value
   int line;
 };
 
 struct TernaryExpr {
   ExprPtr cond, thenExpr, elseExpr;
+  int line;
+};
+
+struct MatchExpr {
+  ExprPtr value;
+  std::vector<MatchCase> cases;
   int line;
 };
 
@@ -145,12 +156,26 @@ struct DeleteExpr {
   int line;
 };
 
+struct RangeExpr {
+  ExprPtr start;
+  ExprPtr end;
+  bool inclusive; // true for a..b (inclusive), false for a..<b (exclusive end)
+  int line;
+};
+
+struct TypeGuardExpr {
+  std::string typeName; // e.g., "int", "str", "float", "bool"
+  std::string varName;  // bound variable name
+  int line;
+};
+
 struct Expr {
   std::variant<IntLitExpr, FloatLitExpr, BoolLitExpr, NullLitExpr,
                StringLitExpr, CharLitExpr, PSStringExpr, IdentExpr, BinaryExpr,
                UnaryExpr, AssignExpr, CallExpr, IndexExpr, MemberExpr,
                PipelineExpr, NullCoalExpr, ListLitExpr, DictLitExpr, LambdaExpr,
-               NewExpr, TernaryExpr, AddrOfExpr, DerefExpr, DeleteExpr>
+               NewExpr, TernaryExpr, MatchExpr, AddrOfExpr, DerefExpr, DeleteExpr,
+               RangeExpr, TypeGuardExpr>
       data;
 
   template <typename T> Expr(T &&v) : data(std::forward<T>(v)) {}
@@ -173,6 +198,7 @@ struct VarDeclStmt {
 struct FnDeclStmt {
   std::string name;
   std::vector<std::pair<std::string, std::string>> params; // name, type
+  std::vector<ExprPtr> paramDefaults;                       // parallel to params (default values)
   std::string retType;
   StmtPtr body;
   bool isMethod;
@@ -227,9 +253,6 @@ struct ClassDeclStmt {
   std::string name;
   std::vector<std::string> interfaces;
   std::vector<StmtPtr> members;
-  // Lifecycle orders: +N>methodName, ~N>methodName
-  std::vector<std::pair<int, std::string>> ctorOrder;
-  std::vector<std::pair<int, std::string>> dtorOrder;
   int line;
 };
 
@@ -303,24 +326,43 @@ struct ThrowStmt {
 };
 
 struct MatchCase {
-  ExprPtr pattern;  // null for default/wildcard case
+  std::vector<ExprPtr> patterns; // multiple patterns (comma-separated)
   StmtPtr body;
   int line;
 };
 
 struct MatchStmt {
-  ExprPtr value;
-  std::vector<MatchCase> cases;
-  int line;
+    ExprPtr value;
+    std::vector<MatchCase> cases;
+    int line;
+};
+
+// --- Destructuring ----------------------------------------------------------
+
+// A single binding in a destructuring pattern.
+// For list patterns: name is the target variable, key is ignored.
+// For dict patterns: key is the lookup key, name is the target variable.
+struct DestructureBinding {
+    std::string name;        // target variable name
+    std::string key;         // dict key (only meaningful for dict patterns)
+    ExprPtr defaultVal;      // default value expression (nullptr if no default)
+};
+
+struct DestructureStmt {
+    std::string keyword;      // "dyn" or "destructure"
+    bool isListPattern;       // true for [a, b], false for {key, val}
+    std::vector<DestructureBinding> bindings;
+    ExprPtr initializer;      // the value being destructured
+    int line;
 };
 
 struct Stmt {
-  std::variant<VarDeclStmt, FnDeclStmt, ReturnStmt, BreakStmt, ContinueStmt,
-               BlockStmt, IfStmt, WhileStmt, ForStmt, ForCStyleStmt, ClassDeclStmt,
-               StructDeclStmt, InterfaceDeclStmt, ExprStmt, StreamOutStmt,
-               ImportStmt, ExportStmt, UnsafeStmt, DeferStmt, TryCatchStmt,
-               ExposeStmt, OverwriteStmt, ThrowStmt, MatchStmt>
-      data;
+    std::variant<VarDeclStmt, FnDeclStmt, ReturnStmt, BreakStmt, ContinueStmt,
+                 BlockStmt, IfStmt, WhileStmt, ForStmt, ForCStyleStmt, ClassDeclStmt,
+                 StructDeclStmt, InterfaceDeclStmt, ExprStmt, StreamOutStmt,
+                 ImportStmt, ExportStmt, UnsafeStmt, DeferStmt, TryCatchStmt,
+                 ExposeStmt, OverwriteStmt, ThrowStmt, MatchStmt, DestructureStmt>
+        data;
 
-  template <typename T> Stmt(T &&v) : data(std::forward<T>(v)) {}
+    template <typename T> Stmt(T &&v) : data(std::forward<T>(v)) {}
 };

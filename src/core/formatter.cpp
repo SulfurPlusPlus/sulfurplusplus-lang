@@ -37,9 +37,13 @@ std::string Formatter::formatStmt(const Stmt& stmt) {
 
         if constexpr (std::is_same_v<T, VarDeclStmt>) {
             std::ostringstream ss;
-            ss << getIndent() << node.keyword << " " << node.name;
-            if (!node.type.empty()) {
-                ss << ": " << node.type;
+            ss << getIndent();
+            if (node.keyword == "dyn") {
+              // Dynamic: dyn <name> = <expr>;
+              ss << "dyn " << node.name;
+            } else {
+              // Static: <type> <name> = <expr>;
+              ss << node.type << " " << node.name;
             }
             if (node.initializer) {
                 ss << " = " << formatExpr(*node.initializer);
@@ -49,7 +53,7 @@ std::string Formatter::formatStmt(const Stmt& stmt) {
         }
         else if constexpr (std::is_same_v<T, FnDeclStmt>) {
             std::ostringstream ss;
-            ss << getIndent() << "fn " << node.name << "(";
+            ss << getIndent() << "seq " << node.name << "(";
             for (size_t i = 0; i < node.params.size(); i++) {
                 ss << node.params[i].first;
                 if (!node.params[i].second.empty()) {

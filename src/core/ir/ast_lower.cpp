@@ -447,19 +447,34 @@ void ASTLowerer::lowerMatch(const MatchStmt& stmt) {
 
     for (size_t i = 0; i < stmt.cases.size(); i++) {
         const auto& c = stmt.cases[i];
-        bool isDefault = !c.pattern;
-
         int caseBlock = builder_->createBlock(*currentFn_, "bb_case_" + std::to_string(i));
         int nextBlock = (i + 1 < stmt.cases.size())
             ? builder_->createBlock(*currentFn_, "bb_case_test_" + std::to_string(i + 1))
             : mergeBlock;
 
+        // A case with no patterns is the default/wildcard case.
+        bool isDefault = c.patterns.empty();
+        for (const auto& p : c.patterns)
+            if (!p) { isDefault = true; break; }
+
         if (isDefault) {
             builder_->emitJmp(caseBlock, c.line);
         } else {
-            IRValue patternVal = lowerExpr(*c.pattern);
-            IRValue cmp = builder_->emitBinOp(OpCode::ICmpEq, matchVal, patternVal, makeBoolType(), c.line);
-            builder_->emitBr(cmp, caseBlock, nextBlock, c.line);
+            // Multiple patterns are OR'd together: jump to caseBlock if any matches.
+            int afterOrBlock = caseBlock;
+            int fallthrough = nextBlock;
+            for (size_t pi = 0; pi < c.patterns.size(); pi++) {
+                const auto& pat = c.patterns[pi];
+                int patTrue = caseBlock;
+                int patFalse = (pi + 1 < c.patterns.size())
+                    ? builder_->createBlock(*currentFn_, "bb_pat_test_" + std::to_string(i) + "_" + std::to_string(pi + 1))
+                    : fallthrough;
+                IRValue patternVal = lowerExpr(*pat);
+                IRValue cmp = builder_->emitBinOp(OpCode::ICmpEq, matchVal, patternVal, makeBoolType(), c.line);
+                builder_->emitBr(cmp, patTrue, patFalse, c.line);
+                if (pi + 1 < c.patterns.size())
+                    builder_->setInsertPoint(*currentFn_, patFalse);
+            }
         }
 
         builder_->setInsertPoint(*currentFn_, caseBlock);
@@ -592,7 +607,7 @@ IRValue ASTLowerer::lowerExpr(const Expr& expr) {
                 for (const auto& a : node.args) {
                     args.push_back(lowerExpr(*a));
                 }
-                builder_->emitCall(node.className + ".init", args, makeVoidType(), node.line);
+                builder_->emitCall(node.className, args, makeVoidType(), node.line);
             }
             return obj;
         }
@@ -668,6 +683,20 @@ IRValue ASTLowerer::lowerExpr(const Expr& expr) {
             IRValue val = lowerExpr(*node.operand);
             builder_->emitCall("__delete__", {val}, makeVoidType(), node.line);
             return IRValue::makeVoid();
+        }
+        else if constexpr (std::is_same_v<T, MatchExpr>) {
+            // Match expressions are evaluated by the tree-walking interpreter at runtime.
+            // Emit a runtime call that performs the match and returns the result.
+            IRValue val = lowerExpr(*node.value);
+            return builder_->emitCall("__match_expr__", {val}, makeAnyType(), node.line);
+        }
+        else if constexpr (std::is_same_v<T, RangeExpr>) {
+            IRValue start = lowerExpr(*node.start);
+            IRValue end = lowerExpr(*node.end);
+            return builder_->emitCall("__range__", {start, end}, makeAnyType(), node.line);
+        }
+        else if constexpr (std::is_same_v<T, TypeGuardExpr>) {
+            return builder_->constString(node.typeName);
         }
         else {
             return IRValue::makeVoid();

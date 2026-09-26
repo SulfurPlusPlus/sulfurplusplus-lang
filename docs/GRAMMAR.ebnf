@@ -15,9 +15,9 @@ declaration     ::= variable_decl
                   | enum_decl
                   | interface_decl ;
 
-variable_decl   ::= ( "let" | "var" | "const" ) identifier [ ":" type ] [ "=" expression ] ";" ;
+variable_decl   ::= ( type | "dyn" ) identifier [ "=" expression ] ";" ;
 
-function_decl   ::= [ attribute ] [ visibility ] [ "async" ] "fn" identifier [ generic_params ] 
+function_decl   ::= [ attribute ] [ visibility ] [ "async" ] "seq" identifier [ generic_params ] 
                     "(" [ parameters ] ")" [ "->" type ] block ;
 
 parameters      ::= parameter { "," parameter } ;
@@ -30,7 +30,7 @@ class_decl      ::= [ visibility ] "class" identifier [ "extends" identifier ]
                     [ "implements" identifier_list ] "{" class_member* "}" ;
 
 class_member    ::= [ visibility ] ( variable_decl | function_decl | init_decl ) ;
-init_decl       ::= "fn" "init" "(" [ parameters ] ")" block ;
+init_decl       ::= "seq" "init" "(" [ parameters ] ")" block ;
 
 struct_decl     ::= [ visibility ] "struct" identifier "{" struct_field* "}" ;
 struct_field    ::= identifier ":" type ";" ;
@@ -39,7 +39,7 @@ enum_decl       ::= [ visibility ] "enum" identifier "{" enum_member* "}" ;
 enum_member     ::= identifier [ "(" type_list ")" ] [ "," ] ;
 
 interface_decl  ::= [ visibility ] "interface" identifier "{" interface_member* "}" ;
-interface_member::= "fn" identifier "(" [ parameters ] ")" [ "->" type ] ";" ;
+interface_member::= "seq" identifier "(" [ parameters ] ")" [ "->" type ] ";" ;
 
 type            ::= primitive_type | generic_type | array_type | map_type | optional_type | identifier ;
 primitive_type  ::= "Int" | "Float" | "String" | "Bool" | "Char" | "Null" ;
@@ -118,7 +118,65 @@ map_literal     ::= "{" [ map_entries ] "}" ;
 map_entries     ::= map_entry { "," map_entry } [ "," ] ;
 map_entry       ::= expression ":" expression ;
 
-lambda_expr     ::= ( "fn" "(" [ parameters ] ")" | "(" [ parameters ] ")" ) "=>" ( block | expression ) ;
+lambda_expr     ::= ( "seq" "(" [ parameters ] ")" | "(" [ parameters ] ")" ) "=>" ( block | expression ) ;
 expression_list ::= expression { "," expression } ;
 
 literal         ::= integer_literal | float_literal | string_literal | char_literal | boolean_literal | null_literal ;
+
+-- =====================================================================
+-- std/vfs  —  Virtual Filesystem module
+-- =====================================================================
+
+vfs_call        ::= "vfs" "." vfs_method "(" [ expression_list ] ")" ;
+vfs_method      ::= "write"
+                 | "read"
+                 | "exists"
+                 | "deleteFile"
+                 | "list"
+                 | "flush" ;
+
+-- =====================================================================
+-- std/hal  —  Hardware Abstraction Layer module
+-- =====================================================================
+
+hal_gpio        ::= "hal" "." hal_gpio_method "(" expression_list ")" ;
+hal_gpio_method ::= "gpioMode" | "gpioWrite" | "gpioRead" ;
+
+hal_i2c         ::= "hal" "." hal_i2c_method "(" expression_list ")" ;
+hal_i2c_method  ::= "i2cInit" | "i2cWriteRegister" | "i2cReadRegister"
+                 | "i2cWrite" | "i2cRead" ;
+
+hal_spi         ::= "hal" "." hal_spi_method "(" expression_list ")" ;
+hal_spi_method  ::= "spiInit" | "spiTransfer" ;
+
+hal_uart        ::= "hal" "." hal_uart_method "(" expression_list ")" ;
+hal_uart_method ::= "uartInit" | "uartWrite" | "uartRead" ;
+
+hal_pwm         ::= "hal" "." hal_pwm_method "(" expression_list ")" ;
+hal_pwm_method  ::= "pwmInit" | "pwmWrite" ;
+
+hal_factory     ::= "hal" "."
+                  ( "GPIO" | "I2C" | "SPI" | "UART" | "PWM_out" )
+                  "(" [ expression_list ] ")" ;
+
+hal_enum        ::= "hal" "." ( "PinMode" | "State" | "Protocol" )
+                  "." identifier ;
+
+-- =====================================================================
+-- std/ffi  —  Foreign Function Interface module
+-- =====================================================================
+
+ffi_dl          ::= "ffi" "." ffi_dl_method "(" expression_list ")" ;
+ffi_dl_method   ::= "dlopen" | "dlsym" | "dlclose" ;
+
+ffi_call        ::= "ffi" "." ffi_call_method
+                  "(" expression "," expression "," expression ")" ;
+ffi_call_method ::= "call" | "callRaw"
+                 | "callInt" | "callFloat" | "callVoid" | "callStr" ;
+
+ffi_mem         ::= "ffi" "." ffi_mem_method "(" expression_list ")" ;
+ffi_mem_method  ::= "memRead" | "memWrite" | "strRead" | "strWrite" ;
+
+ffi_sizeof      ::= "ffi" "." "sizeof" "(" expression ")" ;
+
+load_header     ::= "ffi" "." "loadHeader" "(" expression ")" ;

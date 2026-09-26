@@ -8,21 +8,21 @@ Dokumen ini mendefinisikan deklarasi fungsi, argumen, lambda, dan closure di **S
 
 ### 1.1 Fungsi Dasar dengan Return Type
 ```sfpp
-fn add(a: int_64, b: int_64) -> int_64 {
+seq add(a: int_64, b: int_64) -> int_64 {
     return a + b;
 }
 ```
 
 ### 1.2 Fungsi Tanpa Return Value (`void`)
 ```sfpp
-fn greet(name: str) {
+seq greet(name: str) {
     print("Hello " + name);
 }
 ```
 
 ### 1.3 Default Parameter
 ```sfpp
-fn greet(name: str = "World") {
+seq greet(name: str = "World") {
     print("Hello " + name);
 }
 ```
@@ -38,9 +38,8 @@ greet(name: "Lutfi");
 Menerima jumlah argumen variabel:
 
 ```sfpp
-fn sum(values: ...int_64) -> int_64 {
-    var total: int_64 = 0;
-    for v in values {
+seq sum(values: ...int_64) -> int_64 {
+    int_64 total = 0;    for v in values {
         total += v;
     }
     return total;
@@ -54,15 +53,13 @@ fn sum(values: ...int_64) -> int_64 {
 Fungsi di Sulfur++ dapat menangkap lingkungan variabel leksikal (*closure capture*):
 
 ```sfpp
-fn counter() -> fn {
-    let value = 0;
-    return || {
+seq counter() -> seq {
+    int value = 0;    return || {
         value++;
         return value;
     };
 }
 
-let count = counter();
-print(count()); // 1
+dyn count = counter();print(count()); // 1
 print(count()); // 2
 ```

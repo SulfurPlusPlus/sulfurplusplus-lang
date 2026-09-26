@@ -17,7 +17,7 @@ Welcome to **Sulfur++**!
 - **First program** (`hello.sfpp`):
   ```sfpp
   import std/io as io;
-  io.Terminal.Out << "Hello, Sulfur++!" << "\n";
+  io.Terminal.Out("Hello, Sulfur++!");
   ```
   Run with `combust hello.sfpp`.
 

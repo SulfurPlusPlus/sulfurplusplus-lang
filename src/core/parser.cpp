@@ -36,6 +36,7 @@ bool Parser::isTypeToken(TokenType t) const {
     case TokenType::TYPE_STR:     case TokenType::TYPE_VOID:
     case TokenType::TYPE_LIST:    case TokenType::TYPE_SET:
     case TokenType::TYPE_DICT:    case TokenType::TYPE_MATRIX:
+    case TokenType::PTR:
       return true;
     default:
       return false;
@@ -103,8 +104,9 @@ std::string Parser::parseType() {
       TokenType::TYPE_UINT32,  TokenType::TYPE_UINT64, TokenType::TYPE_FLOAT32,
       TokenType::TYPE_FLOAT64, TokenType::TYPE_BOOL,   TokenType::TYPE_CHAR,
       TokenType::TYPE_STR,     TokenType::TYPE_VOID,   TokenType::TYPE_LIST,
-      TokenType::TYPE_SET,     TokenType::TYPE_DICT,   TokenType::TYPE_MATRIX,
-      TokenType::AUTO,        TokenType::IDENT,
+      TokenType::TYPE_SET,     TokenType::TYPE_DICT,         TokenType::TYPE_MATRIX,
+      TokenType::PTR,
+      TokenType::IDENT,
   };
 
   std::string type;
@@ -141,8 +143,10 @@ std::string Parser::parseType() {
 // --- parseParamList
 // -----------------------------------------------------------
 
-std::vector<std::pair<std::string, std::string>> Parser::parseParamList() {
+std::vector<std::pair<std::string, std::string>> Parser::parseParamList(
+    std::vector<ExprPtr>* outDefaults) {
   std::vector<std::pair<std::string, std::string>> params;
+  std::vector<ExprPtr> defaults;
   expect(TokenType::LPAREN, "Expected '(' in parameter list");
   while (!check(TokenType::RPAREN) && !isAtEnd()) {
     std::string name =
@@ -150,11 +154,16 @@ std::vector<std::pair<std::string, std::string>> Parser::parseParamList() {
     std::string type;
     if (match(TokenType::COLON))
       type = parseType();
+    ExprPtr def = nullptr;
+    if (match(TokenType::ASSIGN))
+      def = parseExpr();
     params.push_back({name, type});
+    defaults.push_back(std::move(def));
     if (!match(TokenType::COMMA))
       break;
   }
   expect(TokenType::RPAREN, "Expected ')' after parameters");
+  if (outDefaults) *outDefaults = std::move(defaults);
   return params;
 }
 
@@ -165,14 +174,11 @@ StmtPtr Parser::parseStmt() {
   int line = peek().line;
 
 
-  if (check(TokenType::LET))
-    return parseVarDecl("let");
-  if (check(TokenType::VAR))
-    return parseVarDecl("var");
-  if (check(TokenType::AUTO))
-    return parseVarDecl("auto");
-
-  if (check(TokenType::FN))
+  if (check(TokenType::DYN))
+    return parseDynDecl();
+  if (check(TokenType::DESTRUCTURE))
+    return parseDestructure();
+  if (check(TokenType::SEQ))
     return parseFnDecl();
   if (check(TokenType::CLASS))
     return parseClassDecl();
@@ -220,36 +226,116 @@ StmtPtr Parser::parseStmt() {
     return std::make_unique<Stmt>(ContinueStmt{line});
   }
 
+  // Static declaration: <type> <name> = <expr>; or <type> <name>;
+  // Require IDENT after type keyword to avoid false positives (e.g., list[-1] = 99)
+  if ((isTypeToken(peek().type) || peek().type == TokenType::PTR) &&
+      peek(1).type == TokenType::IDENT)
+    return parseStaticDecl();
+  // User-defined type declaration: ClassName varName = ...;
+  if (peek().type == TokenType::IDENT && peek(1).type == TokenType::IDENT &&
+      (peek(2).type == TokenType::ASSIGN || peek(2).type == TokenType::COLON ||
+       peek(2).type == TokenType::SEMICOLON))
+    return parseStaticDecl();
+
   return parseExprStmt();
 }
 
-StmtPtr Parser::parseVarDecl(const std::string &keyword) {
+StmtPtr Parser::parseStaticDecl() {
   int line = peek().line;
-  advance(); // consume keyword
-
-  std::string name = expect(TokenType::IDENT, "Expected variable name").value;
-  std::string type;
+  std::string type = parseType();  // consumes the type token
+  std::string name = expect(TokenType::IDENT, "Expected variable name after type").value;
   ExprPtr init;
-
-  if (match(TokenType::COLON))
-    type = parseType();
   if (match(TokenType::ASSIGN))
     init = parseExpr();
-
   expect(TokenType::SEMICOLON, "Expected ';' after variable declaration");
   return std::make_unique<Stmt>(
-      VarDeclStmt{keyword, name, type, std::move(init), line});
+      VarDeclStmt{"static", name, type, std::move(init), line});
+}
+
+StmtPtr Parser::parseDynDecl() {
+  int line = peek().line;
+  advance(); // consume 'dyn'
+
+  // Destructuring: dyn [a, b, c] = expr;  or  dyn {key, val} = expr;
+  if (check(TokenType::LBRACKET) || check(TokenType::LBRACE))
+    return parseDestructurePattern("dyn", line);
+
+  std::string name = expect(TokenType::IDENT, "Expected variable name after 'dyn'").value;
+  ExprPtr init;
+  if (match(TokenType::ASSIGN))
+    init = parseExpr();
+  expect(TokenType::SEMICOLON, "Expected ';' after variable declaration");
+  return std::make_unique<Stmt>(
+      VarDeclStmt{"dyn", name, "", std::move(init), line});
+}
+
+StmtPtr Parser::parseDestructure() {
+  int line = peek().line;
+  advance(); // consume 'destructure'
+  return parseDestructurePattern("destructure", line);
+}
+
+StmtPtr Parser::parseDestructurePattern(const std::string& keyword, int line) {
+  std::vector<DestructureBinding> bindings;
+  bool isList = false;
+
+  if (check(TokenType::LBRACKET)) {
+    isList = true;
+    advance(); // consume '['
+    while (!check(TokenType::RBRACKET) && !isAtEnd()) {
+      std::string name = expect(TokenType::IDENT,
+          "Expected variable name in destructuring pattern").value;
+      ExprPtr def = nullptr;
+      if (match(TokenType::ASSIGN))
+        def = parseExpr();
+      bindings.push_back({name, "", std::move(def)});
+      if (!match(TokenType::COMMA))
+        break;
+    }
+    expect(TokenType::RBRACKET, "Expected ']' to close destructuring pattern");
+  } else if (check(TokenType::LBRACE)) {
+    isList = false;
+    advance(); // consume '{'
+    while (!check(TokenType::RBRACE) && !isAtEnd()) {
+      std::string key = expect(TokenType::IDENT,
+          "Expected key in dict destructuring pattern").value;
+      std::string name = key;
+      if (match(TokenType::COLON))
+        name = expect(TokenType::IDENT,
+            "Expected variable name after ':'").value;
+      ExprPtr def = nullptr;
+      if (match(TokenType::ASSIGN))
+        def = parseExpr();
+      bindings.push_back({name, key, std::move(def)});
+      if (!match(TokenType::COMMA))
+        break;
+    }
+    expect(TokenType::RBRACE, "Expected '}' to close destructuring pattern");
+  } else {
+    throw ParseError("Expected '[' or '{' in destructuring declaration", peek().line);
+  }
+
+  expect(TokenType::ASSIGN, "Expected '=' after destructuring pattern");
+  ExprPtr init = parseExpr();
+  expect(TokenType::SEMICOLON, "Expected ';' after destructuring declaration");
+
+  return std::make_unique<Stmt>(
+      DestructureStmt{keyword, isList, std::move(bindings), std::move(init), line});
 }
 
 StmtPtr Parser::parseFnDecl(bool isMethod) {
   int line = peek().line;
-  advance(); // consume 'fn'
+  advance(); // consume 'seq'
 
   std::string name;
-  if (check(TokenType::IDENT))
+  if (check(TokenType::TILDE)) {
+    // Destructor: seq ~ClassName()
+    advance(); // consume '~'
+    name = "~" + expect(TokenType::IDENT, "Expected destructor name after '~'").value;
+  } else if (check(TokenType::IDENT))
     name = advance().value;
-
-  auto params = parseParamList();
+  std::vector<ExprPtr> paramDefaults;
+  auto params = parseParamList(&paramDefaults);
 
   std::string retType;
   if (match(TokenType::COLON) || match(TokenType::ARROW))
@@ -261,7 +347,7 @@ StmtPtr Parser::parseFnDecl(bool isMethod) {
 
   auto body = parseBlock();
   return std::make_unique<Stmt>(
-      FnDeclStmt{name, params, retType, std::move(body), isMethod, line});
+      FnDeclStmt{name, params, std::move(paramDefaults), retType, std::move(body), isMethod, line});
 }
 
 StmtPtr Parser::parseClassDecl() {
@@ -279,27 +365,16 @@ StmtPtr Parser::parseClassDecl() {
 
   expect(TokenType::LBRACE, "Expected '{' in class body");
   std::vector<StmtPtr> members;
-  std::vector<std::pair<int, std::string>> ctorOrder, dtorOrder;
 
   while (!check(TokenType::RBRACE) && !isAtEnd()) {
-    if (check(TokenType::CONSTRUCTOR_ORDER)) {
-      int n = std::stoi(advance().value);
-      std::string methodName =
-          expect(TokenType::IDENT, "Expected method name").value;
-      expect(TokenType::SEMICOLON, "Expected ';' after constructor order declaration");
-      ctorOrder.push_back({n, methodName});
-      continue;
-    }
-    if (check(TokenType::DESTRUCTOR_ORDER)) {
-      int n = std::stoi(advance().value);
-      std::string methodName =
-          expect(TokenType::IDENT, "Expected method name").value;
-      expect(TokenType::SEMICOLON, "Expected ';' after destructor order declaration");
-      dtorOrder.push_back({n, methodName});
-      continue;
-    }
-    if (check(TokenType::FN)) {
+    if (check(TokenType::SEQ)) {
       members.push_back(parseFnDecl(true));
+      continue;
+    }
+    // User-defined type class member: TypeName varName = ...;
+    if (peek().type == TokenType::IDENT && peek(1).type == TokenType::IDENT &&
+        peek(2).type == TokenType::ASSIGN) {
+      members.push_back(parseStaticDecl());
       continue;
     }
     // Field declarations: name: type;
@@ -314,14 +389,17 @@ StmtPtr Parser::parseClassDecl() {
       expect(TokenType::SEMICOLON, "Expected ';' after field declaration");
       // Store as var decl
       members.push_back(std::make_unique<Stmt>(
-          VarDeclStmt{"var", fieldName, fieldType, std::move(init), line}));
+          VarDeclStmt{"static", fieldName, fieldType, std::move(init), line}));
       continue;
     }
-    // Variable declarations inside class
-    if (check(TokenType::LET) || check(TokenType::VAR) ||
-        check(TokenType::AUTO)) {
-      std::string kw = advance().value;
-      members.push_back(parseVarDecl(kw)); // This re-reads... fix
+    // Dynamic class member: dyn name = value;
+    if (check(TokenType::DYN)) {
+      members.push_back(parseDynDecl());
+      continue;
+    }
+    // Static class member: type name = value;
+    if ((isTypeToken(peek().type) || peek().type == TokenType::PTR) && peek(1).type == TokenType::IDENT) {
+      members.push_back(parseStaticDecl());
       continue;
     }
     // Skip unknown tokens
@@ -329,12 +407,8 @@ StmtPtr Parser::parseClassDecl() {
   }
   expect(TokenType::RBRACE, "Expected '}' after class body");
 
-  // Sort ctor/dtor order
-  std::sort(ctorOrder.begin(), ctorOrder.end());
-  std::sort(dtorOrder.begin(), dtorOrder.end());
-
   return std::make_unique<Stmt>(ClassDeclStmt{
-      name, interfaces, std::move(members), ctorOrder, dtorOrder, line});
+      name, interfaces, std::move(members), line});
 }
 
 StmtPtr Parser::parseStructDecl() {
@@ -367,17 +441,18 @@ StmtPtr Parser::parseInterfaceDecl() {
   iface.line = line;
 
   while (!check(TokenType::RBRACE) && !isAtEnd()) {
-    if (check(TokenType::FN)) {
+    if (check(TokenType::SEQ)) {
       advance();
       std::string mname =
           expect(TokenType::IDENT, "Expected method name").value;
-      auto params = parseParamList();
+      std::vector<ExprPtr> paramDefaults;
+      auto params = parseParamList(&paramDefaults);
       std::string retType;
       if (match(TokenType::COLON))
         retType = parseType();
       expect(TokenType::SEMICOLON, "Expected ';' after interface method declaration");
       iface.methods.push_back(
-          FnDeclStmt{mname, params, retType, nullptr, true, line});
+          FnDeclStmt{mname, params, std::move(paramDefaults), retType, nullptr, true, line});
       continue;
     }
     advance();
@@ -391,6 +466,38 @@ StmtPtr Parser::parseBlock() {
   expect(TokenType::LBRACE, "Expected '{'");
   std::vector<StmtPtr> stmts;
   while (!check(TokenType::RBRACE) && !isAtEnd()) {
+    stmts.push_back(parseStmt());
+  }
+  expect(TokenType::RBRACE, "Expected '}'");
+  return std::make_unique<Stmt>(BlockStmt{std::move(stmts), line});
+}
+
+// Parse a block used as a match case body. Allows a single trailing
+// expression (without a semicolon) to serve as the case's value, e.g. { "one" }.
+StmtPtr Parser::parseMatchBody() {
+  int line = peek().line;
+  expect(TokenType::LBRACE, "Expected '{'");
+  std::vector<StmtPtr> stmts;
+  while (!check(TokenType::RBRACE) && !isAtEnd()) {
+    if (!check(TokenType::SEMICOLON)) {
+      TokenType t = peek().type;
+      bool looksLikeExpr = (t == TokenType::INT_LIT || t == TokenType::FLOAT_LIT ||
+          t == TokenType::STRING_LIT || t == TokenType::CHAR_LIT ||
+          t == TokenType::TRUE_KW || t == TokenType::FALSE_KW ||
+          t == TokenType::NULL_KW || t == TokenType::IDENT ||
+          t == TokenType::THIS_KW || t == TokenType::LPAREN ||
+          t == TokenType::LBRACKET || t == TokenType::MINUS ||
+          t == TokenType::BANG || t == TokenType::NEW ||
+          t == TokenType::DELETE || t == TokenType::MATCH ||
+          isTypeToken(t) || t == TokenType::PTR);
+      TokenType t1 = peek(1).type;
+      if (looksLikeExpr && (t1 == TokenType::RBRACE || t1 == TokenType::COMMA)) {
+        int exprLine = peek().line;
+        auto expr = parseExpr();
+        stmts.push_back(std::make_unique<Stmt>(ExprStmt{std::move(expr), exprLine}));
+        break;
+      }
+    }
     stmts.push_back(parseStmt());
   }
   expect(TokenType::RBRACE, "Expected '}'");
@@ -445,8 +552,14 @@ StmtPtr Parser::parseFor() {
   // C-style for: for (init; cond; post)
   StmtPtr init = nullptr;
   if (!check(TokenType::SEMICOLON)) {
-    if (check(TokenType::VAR) || check(TokenType::LET) || check(TokenType::AUTO)) {
-      init = parseVarDecl(peek().value);
+     if (check(TokenType::DYN)) {
+      init = parseDynDecl();
+    } else if ((isTypeToken(peek().type) || peek().type == TokenType::PTR) &&
+               peek(1).type == TokenType::IDENT) {
+      init = parseStaticDecl();
+    } else if (peek().type == TokenType::IDENT && peek(1).type == TokenType::IDENT &&
+               peek(2).type == TokenType::ASSIGN) {
+      init = parseStaticDecl();
     } else {
       init = parseExprStmt();
     }
@@ -639,21 +752,94 @@ StmtPtr Parser::parseMatch() {
   std::vector<MatchCase> cases;
   while (!check(TokenType::RBRACE) && !isAtEnd()) {
     int caseLine = peek().line;
-    ExprPtr pattern;
-    // '_' is wildcard/default case
-    if (check(TokenType::IDENT) && peek().value == "_") {
-      advance();
-      pattern = nullptr; // null pattern = default
-    } else {
-      pattern = parseExpr();
+    std::vector<ExprPtr> patterns;
+    
+    while (true) {
+      ExprPtr pattern;
+      // '_' is wildcard/default case
+      if (check(TokenType::IDENT) && peek().value == "_") {
+        advance();
+        pattern = nullptr; // null pattern = default
+      }
+      // Type guard: int n, str s, float_64 f, etc.
+      else if (isTypeToken(peek().type) && peek(1).type == TokenType::IDENT) {
+        std::string typeName = advance().value;
+        std::string varName = expect(TokenType::IDENT, "Expected variable name after type in match pattern").value;
+        pattern = std::make_unique<Expr>(TypeGuardExpr{typeName, varName, caseLine});
+      }
+      else {
+        pattern = parseExpr();
+        // Check for range pattern: a..b
+        if (check(TokenType::RANGE)) {
+          advance(); // consume '..'
+          auto end = parseExpr();
+          pattern = std::make_unique<Expr>(RangeExpr{std::move(pattern), std::move(end), true, caseLine});
+        }
+      }
+      patterns.push_back(std::move(pattern));
+      
+      if (!match(TokenType::COMMA))
+        break;
     }
+    
     expect(TokenType::FAT_ARROW, "Expected '=>' after match pattern");
-    auto body = parseBlock();
-    cases.push_back(MatchCase{std::move(pattern), std::move(body), caseLine});
+    auto body = parseMatchBody();
+    cases.push_back(MatchCase{std::move(patterns), std::move(body), caseLine});
+    match(TokenType::COMMA); // optional separator between cases
   }
   expect(TokenType::RBRACE, "Expected '}' to end match cases");
   return std::make_unique<Stmt>(
       MatchStmt{std::move(value), std::move(cases), line});
+}
+
+ExprPtr Parser::parseMatchExpr() {
+  int line = peek().line;
+  advance(); // consume 'match'
+  expect(TokenType::LPAREN, "Expected '(' after 'match'");
+  auto value = parseExpr();
+  expect(TokenType::RPAREN, "Expected ')' after match value");
+  expect(TokenType::LBRACE, "Expected '{' to start match cases");
+
+  std::vector<MatchCase> cases;
+  while (!check(TokenType::RBRACE) && !isAtEnd()) {
+    int caseLine = peek().line;
+    std::vector<ExprPtr> patterns;
+    
+    while (true) {
+      ExprPtr pattern;
+      // '_' is wildcard/default case
+      if (check(TokenType::IDENT) && peek().value == "_") {
+        advance();
+        pattern = nullptr; // null pattern = default
+      }
+      // Type guard: int n, str s, float_64 f, etc.
+      else if (isTypeToken(peek().type) && peek(1).type == TokenType::IDENT) {
+        std::string typeName = advance().value;
+        std::string varName = expect(TokenType::IDENT, "Expected variable name after type in match pattern").value;
+        pattern = std::make_unique<Expr>(TypeGuardExpr{typeName, varName, caseLine});
+      }
+      else {
+        pattern = parseExpr();
+        // Check for range pattern: a..b
+        if (check(TokenType::RANGE)) {
+          advance(); // consume '..'
+          auto end = parseExpr();
+          pattern = std::make_unique<Expr>(RangeExpr{std::move(pattern), std::move(end), true, caseLine});
+        }
+      }
+      patterns.push_back(std::move(pattern));
+      
+      if (!match(TokenType::COMMA))
+        break;
+    }
+    
+    expect(TokenType::FAT_ARROW, "Expected '=>' after match pattern");
+    auto body = parseMatchBody();
+    cases.push_back(MatchCase{std::move(patterns), std::move(body), caseLine});
+    match(TokenType::COMMA); // optional separator between cases
+  }
+  expect(TokenType::RBRACE, "Expected '}' to end match cases");
+  return std::make_unique<Expr>(MatchExpr{std::move(value), std::move(cases), line});
 }
 
 StmtPtr Parser::parseExprStmt() {
@@ -895,8 +1081,19 @@ ExprPtr Parser::parsePostfix() {
       if (check(TokenType::LPAREN)) {
         advance();
         std::vector<ExprPtr> args;
+        std::vector<std::pair<std::string, ExprPtr>> namedArgs;
+        bool seenNamed = false;
         while (!check(TokenType::RPAREN) && !isAtEnd()) {
-          args.push_back(parseExpr());
+          if (peek().type == TokenType::IDENT && peek(1).type == TokenType::COLON) {
+            seenNamed = true;
+            std::string n = advance().value;
+            advance(); // consume COLON
+            namedArgs.push_back({n, parseExpr()});
+          } else {
+            if (seenNamed)
+              throw ParseError("Positional argument follows named argument", peek().line);
+            args.push_back(parseExpr());
+          }
           if (!match(TokenType::COMMA))
             break;
         }
@@ -905,7 +1102,7 @@ ExprPtr Parser::parsePostfix() {
         auto mem = std::make_unique<Expr>(
             MemberExpr{std::move(expr), member, safe, opStr, line});
         expr = std::make_unique<Expr>(
-            CallExpr{std::move(mem), std::move(args), line});
+            CallExpr{std::move(mem), std::move(args), std::move(namedArgs), line});
       } else {
         expr = std::make_unique<Expr>(
             MemberExpr{std::move(expr), member, safe, opStr, line});
@@ -919,14 +1116,25 @@ ExprPtr Parser::parsePostfix() {
     } else if (check(TokenType::LPAREN)) {
       advance();
       std::vector<ExprPtr> args;
+      std::vector<std::pair<std::string, ExprPtr>> namedArgs;
+      bool seenNamed = false;
       while (!check(TokenType::RPAREN) && !isAtEnd()) {
-        args.push_back(parseExpr());
+        if (peek().type == TokenType::IDENT && peek(1).type == TokenType::COLON) {
+          seenNamed = true;
+          std::string n = advance().value;
+          advance(); // consume COLON
+          namedArgs.push_back({n, parseExpr()});
+        } else {
+          if (seenNamed)
+            throw ParseError("Positional argument follows named argument", peek().line);
+          args.push_back(parseExpr());
+        }
         if (!match(TokenType::COMMA))
           break;
       }
       expect(TokenType::RPAREN, "Expected ')' after arguments");
       expr = std::make_unique<Expr>(
-          CallExpr{std::move(expr), std::move(args), line});
+          CallExpr{std::move(expr), std::move(args), std::move(namedArgs), line});
     } else {
       break;
     }
@@ -938,22 +1146,27 @@ ExprPtr Parser::parsePostfix() {
 ExprPtr Parser::parsePrimary() {
   int line = peek().line;
 
-  if (check(TokenType::FN)) {
-    advance(); // consume 'fn'
+  if (check(TokenType::SEQ)) {
+    advance(); // consume 'seq'
     std::string name;
     if (check(TokenType::IDENT)) {
       name = advance().value;
     }
-    auto params = parseParamList();
+    std::vector<ExprPtr> paramDefaults;
+    auto params = parseParamList(&paramDefaults);
     std::string retType;
     if (match(TokenType::COLON)) {
       retType = parseType();
     } else if (check(TokenType::IDENT) && peek().value == "->") {
-      advance(); // consume ->
+      advance();
       retType = parseType();
     }
     auto body = parseBlock();
-    return std::make_unique<Expr>(LambdaExpr{std::move(params), std::move(retType), std::move(body), line});
+    return std::make_unique<Expr>(LambdaExpr{std::move(params), std::move(paramDefaults), std::move(retType), std::move(body), line});
+  }
+
+  if (check(TokenType::MATCH)) {
+    return parseMatchExpr();
   }
 
   if (check(TokenType::INT_LIT)) {
@@ -1009,13 +1222,24 @@ ExprPtr Parser::parsePrimary() {
     }
     expect(TokenType::LPAREN, "Expected '(' after class name");
     std::vector<ExprPtr> args;
+    std::vector<std::pair<std::string, ExprPtr>> namedArgs;
+    bool seenNamed = false;
     while (!check(TokenType::RPAREN) && !isAtEnd()) {
-      args.push_back(parseExpr());
+      if (peek().type == TokenType::IDENT && peek(1).type == TokenType::COLON) {
+        seenNamed = true;
+        std::string n = advance().value;
+        advance(); // consume COLON
+        namedArgs.push_back({n, parseExpr()});
+      } else {
+        if (seenNamed)
+          throw ParseError("Positional argument follows named argument", peek().line);
+        args.push_back(parseExpr());
+      }
       if (!match(TokenType::COMMA))
         break;
     }
     expect(TokenType::RPAREN, "Expected ')' after arguments");
-    return std::make_unique<Expr>(NewExpr{className, std::move(args), line});
+    return std::make_unique<Expr>(NewExpr{className, std::move(args), std::move(namedArgs), line});
   }
 
   // delete operand

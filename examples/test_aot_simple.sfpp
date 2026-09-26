@@ -1,0 +1,23 @@
+// Simple test for AOT compilation - no std/io dependency
+// This tests basic arithmetic and control flow
+
+seq add(a, b) {
+    return a + b;
+}
+
+seq loop_test(n) {
+    dyn sum = 0;
+    dyn i = 0;
+    while (i < n) {
+        sum = sum + i;
+        i = i + 1;
+    }
+    return sum;
+}
+
+seq main() {
+    dyn x = add(10, 20);
+    dyn y = loop_test(100);
+}
+
+main();

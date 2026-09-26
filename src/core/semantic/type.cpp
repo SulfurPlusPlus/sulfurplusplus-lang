@@ -229,7 +229,7 @@ TypePtr makeStructType(const std::string& name) {
 }
 
 TypePtr parseTypeName(const std::string& typeStr) {
-    if (typeStr.empty() || typeStr == "auto" || typeStr == "any" || typeStr == "var") return makeAnyType();
+     if (typeStr.empty() || typeStr == "auto" || typeStr == "any" || typeStr == "var" || typeStr == "let") return makeAnyType();
     if (typeStr == "void") return makeVoidType();
     if (typeStr == "null") return makeNullType();
     if (typeStr == "bool") return makeBoolType();

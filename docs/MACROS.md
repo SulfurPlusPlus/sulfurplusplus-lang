@@ -10,12 +10,12 @@ Attributes diawali tanda `@` dan memberikan instruksi kepada compiler, linter, a
 
 ```sfpp
 @inline
-fn add(a: int_64, b: int_64) -> int_64 {
+seq add(a: int_64, b: int_64) -> int_64 {
     return a + b;
 }
 
 @deprecated("Use newFunction instead")
-fn oldFunction() {
+seq oldFunction() {
     // ...
 }
 ```
@@ -28,13 +28,12 @@ Sulfur++ menyertakan runner pengujian tingkat pertama di dalam sintaksis bahasa:
 
 ```sfpp
 @test
-fn test_addition() {
+seq test_addition() {
     assert(add(2, 3) == 5);
 }
 
 @test
-fn test_user() {
-    let user = User("Lutfi", 21);
-    assert(user.age == 21);
+seq test_user() {
+    dyn user = User("Lutfi", 21);    assert(user.age == 21);
 }
 ```

@@ -1,6 +1,6 @@
 import std/io as io;
 
-fn assert(cond, name) {
+seq assert(cond, name) {
     if (!cond) {
         io.Terminal.Out << "FAIL: " << name << "\n";
         throw "Assertion failed: " + name;
@@ -9,9 +9,9 @@ fn assert(cond, name) {
 }
 
 // Basic try-catch
-var caught = false;
-var errMsg = "";
-var errCode = "";
+dyn caught = false;
+dyn errMsg = "";
+dyn errCode = "";
 try {
     throw "Custom runtime error";
 } catch (e) {

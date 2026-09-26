@@ -3,19 +3,24 @@
 #include "../include/lexer.hpp"
 #include "../include/parser.hpp"
 #include "../include/version.hpp"
+#include "embedded_resources.hpp"
 #include <algorithm>
+#include <array>
 #include <unordered_set>
 #include <fstream>
 #include <filesystem>
 #include <sstream>
+#include <string_view>
 #include <iostream>
 #include <cmath>
-#include <iostream>
 #include <iomanip>
 #include <thread>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -58,6 +63,33 @@ static char* win_dlerror() {
 
 // --- SHA-256, Base64, Hex Helpers ---
 namespace {
+
+constexpr std::string_view kEmulatedSfppPrefix = "/emulated/sfpp/";
+
+bool isEmulatedSfppPath(std::string_view path) {
+    return path.rfind(kEmulatedSfppPrefix, 0) == 0;
+}
+
+static std::string getExecutableDir() {
+    try {
+#ifdef _WIN32
+        char buf[MAX_PATH];
+        if (GetModuleFileNameA(nullptr, buf, MAX_PATH)) {
+            std::filesystem::path p(buf);
+            return p.parent_path().string();
+        }
+#else
+        std::array<char, 4096> buf;
+        ssize_t len = readlink("/proc/self/exe", buf.data(), buf.size() - 1);
+        if (len > 0) {
+            buf[len] = '\0';
+            std::filesystem::path p(buf.data());
+            return p.parent_path().string();
+        }
+#endif
+    } catch (...) {}
+    return "";
+}
 
 static const std::string BASE64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -230,10 +262,79 @@ static std::string sha256_hash(const std::string& input) {
 
 Interpreter::Interpreter(bool debugMode, bool forceJIT)
     : debugMode_(debugMode), forceJIT_(forceJIT), stdout_(&std::cout), stderr_(&std::cerr),
-      stdin_(&std::cin) {
+      stdin_(&std::cin), gc_(sulfur::GC::instance()) {
+  for (const auto& resource : sfpp::embedded::resource_table) {
+      registerVirtualFile(
+          std::string(resource.path),
+          std::string(reinterpret_cast<const char*>(resource.data), resource.size));
+  }
+
   globalEnv_ = std::make_shared<Environment>();
   currentEnv_ = globalEnv_;
+  
+  gc_.setRootTracer([this](std::unordered_set<sulfur::GCObject*>& visited) {
+      this->traceRoots(visited);
+  });
+  
   registerBuiltins();
+}
+
+Interpreter::~Interpreter() {
+  gc_.clearRootTracer();
+}
+
+void Interpreter::registerVirtualFile(const std::string& path, const std::string& content) {
+  if (!isEmulatedSfppPath(path)) {
+      throw std::invalid_argument("Virtual file path must start with /emulated/sfpp/: " + path);
+  }
+  virtualFiles_[path] = content;
+  embeddedVirtualFiles_.insert(path);
+}
+
+std::optional<std::string> Interpreter::readVirtualFile(const std::string& path) {
+  if (!isEmulatedSfppPath(path)) return std::nullopt;
+  auto it = virtualFiles_.find(path);
+  if (it == virtualFiles_.end()) return std::nullopt;
+  return it->second;
+}
+
+void Interpreter::writeVirtualFile(const std::string& path, const std::string& content, bool append) {
+  if (!isEmulatedSfppPath(path)) {
+      throw IOError("Virtual filesystem only supports /emulated/sfpp/ paths: " + path);
+  }
+  if (embeddedVirtualFiles_.count(path)) {
+      throw IOError("Virtual filesystem is read-only: " + path);
+  }
+
+  std::string updated = content;
+  if (append) {
+      auto it = virtualFiles_.find(path);
+      if (it != virtualFiles_.end()) updated = it->second + content;
+  }
+  virtualFiles_[path] = std::move(updated);
+}
+
+std::vector<std::string> Interpreter::listVirtualFiles(const std::string& path) const {
+  if (!isEmulatedSfppPath(path) && path != "/emulated/sfpp") return {};
+
+  std::string directory = path;
+  if (directory != "/emulated/sfpp" && directory.back() != '/') directory.push_back('/');
+
+  std::vector<std::string> entries;
+  std::set<std::string> uniqueEntries;
+  for (const auto& [virtualPath, unused] : virtualFiles_) {
+      if (virtualPath.rfind(directory, 0) != 0) continue;
+      std::string remainder = virtualPath.substr(directory.size());
+      auto separator = remainder.find('/');
+      if (separator != std::string::npos) {
+          std::string entry = remainder.substr(0, separator);
+          if (uniqueEntries.insert(entry).second) entries.push_back(std::move(entry));
+      } else if (!remainder.empty() && uniqueEntries.insert(remainder).second) {
+          entries.push_back(remainder);
+      }
+  }
+  std::sort(entries.begin(), entries.end());
+  return entries;
 }
 
 // --- run
@@ -285,6 +386,76 @@ void Interpreter::popEnv() {
 void Interpreter::trace(const std::string &msg) {
   if (debugMode_)
     *stderr_ << "[TRACE] " << msg << "\n";
+}
+
+void Interpreter::gcCollect(int generation) {
+    gc_.collect(generation);
+}
+
+void Interpreter::gcMinorCollect() {
+    gc_.minorCollect();
+}
+
+void Interpreter::gcMajorCollect() {
+    gc_.majorCollect();
+}
+
+size_t Interpreter::gcYoungCount() const {
+    return gc_.youngCount();
+}
+
+size_t Interpreter::gcOldCount() const {
+    return gc_.oldCount();
+}
+
+size_t Interpreter::gcTotalTracked() const {
+    return gc_.totalTracked();
+}
+
+void Interpreter::traceRoots(std::unordered_set<sulfur::GCObject*>& visited) {
+    // Trace global environment
+    if (globalEnv_) {
+        for (const auto& [name, entry] : globalEnv_->vars()) {
+            traceValueImpl(entry.value, visited);
+        }
+    }
+    
+    // Trace current environment chain
+    auto env = currentEnv_;
+    while (env) {
+        for (const auto& [name, entry] : env->vars()) {
+            traceValueImpl(entry.value, visited);
+        }
+        env = env->parent();
+    }
+    
+    // Trace call stack (function closures)
+    for (const auto& frame : callStack_) {
+        // Stack frames don't directly hold GC objects
+    }
+    
+    // Trace exported modules
+    for (const auto& [name, mod] : exportedModules_) {
+        traceValueImpl(mod, visited);
+    }
+    
+    // Trace native modules
+    for (const auto& [name, mod] : nativeModules_) {
+        traceValueImpl(mod.moduleDict, visited);
+    }
+    
+    // Trace builtins registry
+    traceValueImpl(builtinsRegistry_, visited);
+    
+    // Trace virtual RAM
+    for (const auto& [addr, val] : virtualRAM_) {
+        traceValueImpl(val, visited);
+    }
+    
+    // Trace module ASTs (for closures in imported modules)
+    for (const auto& modStmts : moduleASTs_) {
+        // AST nodes are not GC-tracked, but closures in them might be
+    }
 }
 
 #define trace(msg) do { if (debugMode_) { this->trace(msg); } } while(0)
@@ -482,7 +653,9 @@ void Interpreter::execStmt(const Stmt &s) {
           execTryCatch(node);
         else if constexpr (std::is_same_v<T, MatchStmt>)
           execMatch(node);
-      },
+        else if constexpr (std::is_same_v<T, DestructureStmt>)
+          execDestructure(node);
+       },
       s.data);
 }
 
@@ -522,14 +695,130 @@ void Interpreter::execVarDecl(const VarDeclStmt &s) {
   if (s.initializer)
     val = evalExpr(*s.initializer);
 
-  bool mutable_ = (s.keyword != "let");
+  bool mutable_ = true;
   currentEnv_->define(s.name, val, mutable_);
+}
+
+// ---------------------------------------------------------------------------
+// Helpers: detect whether a function body uses Python-like named arguments.
+// Named-arg calls cannot be lowered by the LLVM IR path (lowerCall only emits
+// positional args), so any function containing them must stay on the
+// tree-walking interpreter.
+// ---------------------------------------------------------------------------
+static bool exprHasNamedArgs(const Expr* e);
+
+static bool stmtHasNamedArgs(const Stmt* s) {
+  if (!s) return false;
+  return std::visit([](const auto& node) -> bool {
+    using T = std::decay_t<decltype(node)>;
+    if constexpr (std::is_same_v<T, BlockStmt>) {
+      for (auto& c : node.stmts) if (stmtHasNamedArgs(c.get())) return true;
+      return false;
+    } else if constexpr (std::is_same_v<T, FnDeclStmt>) {
+      return node.body && stmtHasNamedArgs(node.body.get());
+    } else if constexpr (std::is_same_v<T, ClassDeclStmt>) {
+      for (auto& m : node.members) if (stmtHasNamedArgs(m.get())) return true;
+      return false;
+    } else if constexpr (std::is_same_v<T, IfStmt>) {
+      return exprHasNamedArgs(node.cond.get()) || stmtHasNamedArgs(node.thenBranch.get()) ||
+             (node.elseBranch && stmtHasNamedArgs(node.elseBranch.get()));
+    } else if constexpr (std::is_same_v<T, WhileStmt>) {
+      return exprHasNamedArgs(node.cond.get()) || stmtHasNamedArgs(node.body.get());
+    } else if constexpr (std::is_same_v<T, ForStmt>) {
+      return exprHasNamedArgs(node.iterable.get()) || stmtHasNamedArgs(node.body.get());
+    } else if constexpr (std::is_same_v<T, ForCStyleStmt>) {
+      return (node.init && stmtHasNamedArgs(node.init.get())) ||
+             exprHasNamedArgs(node.cond.get()) ||
+             (node.post && exprHasNamedArgs(node.post.get())) ||
+             stmtHasNamedArgs(node.body.get());
+    } else if constexpr (std::is_same_v<T, ReturnStmt>) {
+      return exprHasNamedArgs(node.value.get());
+    } else if constexpr (std::is_same_v<T, ExprStmt>) {
+      return exprHasNamedArgs(node.expr.get());
+    } else if constexpr (std::is_same_v<T, VarDeclStmt>) {
+      return node.initializer && exprHasNamedArgs(node.initializer.get());
+    } else if constexpr (std::is_same_v<T, TryCatchStmt>) {
+      return stmtHasNamedArgs(node.tryBody.get()) ||
+             (node.catchBody && stmtHasNamedArgs(node.catchBody.get())) ||
+             (node.finallyBody && stmtHasNamedArgs(node.finallyBody.get()));
+    } else if constexpr (std::is_same_v<T, MatchStmt>) {
+      if (exprHasNamedArgs(node.value.get())) return true;
+      for (auto& c : node.cases) if (stmtHasNamedArgs(c.body.get())) return true;
+      return false;
+    } else if constexpr (std::is_same_v<T, ThrowStmt>) {
+      return exprHasNamedArgs(node.value.get());
+    } else if constexpr (std::is_same_v<T, DeferStmt>) {
+      return stmtHasNamedArgs(node.body.get());
+    } else if constexpr (std::is_same_v<T, StreamOutStmt>) {
+      return exprHasNamedArgs(node.target.get()) || exprHasNamedArgs(node.value.get());
+    } else if constexpr (std::is_same_v<T, UnsafeStmt>) {
+      return stmtHasNamedArgs(node.body.get());
+    } else if constexpr (std::is_same_v<T, OverwriteStmt>) {
+      return exprHasNamedArgs(node.value.get());
+    } else if constexpr (std::is_same_v<T, DestructureStmt>) {
+      if (exprHasNamedArgs(node.initializer.get())) return true;
+      for (const auto& b : node.bindings)
+        if (exprHasNamedArgs(b.defaultVal.get())) return true;
+      return false;
+    } else {
+      return false;
+    }
+  }, s->data);
+}
+
+static bool exprHasNamedArgs(const Expr* e) {
+  if (!e) return false;
+  return std::visit([](const auto& node) -> bool {
+    using T = std::decay_t<decltype(node)>;
+    if constexpr (std::is_same_v<T, CallExpr>) {
+      if (!node.namedArgs.empty()) return true;
+      if (exprHasNamedArgs(node.callee.get())) return true;
+      for (auto& a : node.args) if (exprHasNamedArgs(a.get())) return true;
+      for (auto& [n, a] : node.namedArgs) if (exprHasNamedArgs(a.get())) return true;
+      return false;
+    } else if constexpr (std::is_same_v<T, NewExpr>) {
+      if (!node.namedArgs.empty()) return true;
+      for (auto& a : node.args) if (exprHasNamedArgs(a.get())) return true;
+      return false;
+    } else if constexpr (std::is_same_v<T, MemberExpr>) {
+      return exprHasNamedArgs(node.object.get());
+    } else if constexpr (std::is_same_v<T, IndexExpr>) {
+      return exprHasNamedArgs(node.object.get()) || exprHasNamedArgs(node.index.get());
+    } else if constexpr (std::is_same_v<T, UnaryExpr>) {
+      return exprHasNamedArgs(node.operand.get());
+    } else if constexpr (std::is_same_v<T, BinaryExpr>) {
+      return exprHasNamedArgs(node.left.get()) || exprHasNamedArgs(node.right.get());
+    } else if constexpr (std::is_same_v<T, AssignExpr>) {
+      return exprHasNamedArgs(node.target.get()) || exprHasNamedArgs(node.value.get());
+    } else if constexpr (std::is_same_v<T, TernaryExpr>) {
+      return exprHasNamedArgs(node.cond.get()) || exprHasNamedArgs(node.thenExpr.get()) ||
+             exprHasNamedArgs(node.elseExpr.get());
+    } else if constexpr (std::is_same_v<T, PipelineExpr>) {
+      return exprHasNamedArgs(node.left.get()) || exprHasNamedArgs(node.right.get());
+    } else if constexpr (std::is_same_v<T, NullCoalExpr>) {
+      return exprHasNamedArgs(node.left.get()) || exprHasNamedArgs(node.right.get());
+    } else if constexpr (std::is_same_v<T, ListLitExpr>) {
+      for (auto& el : node.elements) if (exprHasNamedArgs(el.get())) return true;
+      return false;
+    } else if constexpr (std::is_same_v<T, DictLitExpr>) {
+      for (auto& [k, v] : node.pairs)
+        if (exprHasNamedArgs(k.get()) || exprHasNamedArgs(v.get())) return true;
+      return false;
+    } else if constexpr (std::is_same_v<T, LambdaExpr>) {
+      return node.body && stmtHasNamedArgs(node.body.get());
+    } else {
+      return false;
+    }
+  }, e->data);
 }
 
 #ifdef ENABLE_LLVM
 static void tryCompileJIT(std::shared_ptr<FunctionValue> fn) {
   if (fn->isNative || !fn->decl) return;
   const FnDeclStmt* decl = (const FnDeclStmt*)fn->decl;
+  // Named/default arguments are only handled by the tree-walking interpreter.
+  if (!decl->paramDefaults.empty()) return;
+  if (stmtHasNamedArgs((const Stmt*)decl->body)) return;
   try {
       auto ctx = std::make_unique<llvm::LLVMContext>();
       LLVMIRBuilder builder(*ctx);
@@ -630,6 +919,8 @@ void Interpreter::execFnDecl(const FnDeclStmt &s) {
   auto fn = std::make_shared<FunctionValue>();
   fn->name = s.name;
   fn->params = s.params;
+  fn->paramDefaults.clear();
+  for (auto &d : s.paramDefaults) fn->paramDefaults.push_back(d.get());
   fn->retType = s.retType;
   fn->body = s.body.get();
   fn->closure = currentEnv_;
@@ -650,8 +941,6 @@ void Interpreter::execClassDecl(const ClassDeclStmt &s) {
   auto def = std::make_shared<ClassDef>();
   def->name = s.name;
   def->interfaces = s.interfaces;
-  def->ctorOrder = s.ctorOrder;
-  def->dtorOrder = s.dtorOrder;
   def->methods = std::make_shared<Environment>(currentEnv_);
 
   for (auto &m : s.members) {
@@ -659,6 +948,8 @@ void Interpreter::execClassDecl(const ClassDeclStmt &s) {
       auto fv = std::make_shared<FunctionValue>();
       fv->name = fn->name;
       fv->params = fn->params;
+      fv->paramDefaults.clear();
+      for (auto &d : fn->paramDefaults) fv->paramDefaults.push_back(d.get());
       fv->retType = fn->retType;
       fv->body = fn->body.get();
       fv->closure = def->methods;
@@ -890,17 +1181,7 @@ void Interpreter::execImport(const ImportStmt &s) {
     return;
   }
 
-  // Try native module first (.so/.dylib/.dll)
-  if (tryLoadNativeModule(s.pkg, alias, noLibName, defineModuleExports)) {
-    trace("Native module loaded: " + s.pkg);
-    return;
-  }
-
-  // Try native module with .so extension
-  if (tryLoadNativeModule(s.pkg + ".so", alias, noLibName, defineModuleExports)) {
-    trace("Native module loaded: " + s.pkg + ".so");
-    return;
-  }
+  bool isVirtualModule = isEmulatedSfppPath(s.pkg);
 
   // Resolve file paths: primary extension is .sfpp, alias is .spp
   std::vector<std::string> searchExtensions;
@@ -913,69 +1194,131 @@ void Interpreter::execImport(const ImportStmt &s) {
     searchExtensions.push_back(".spp");
   }
 
-  std::ifstream f;
+  if (!isVirtualModule) {
+      // Try native module first (.so/.dylib/.dll)
+      if (tryLoadNativeModule(s.pkg, alias, noLibName, defineModuleExports)) {
+          trace("Native module loaded: " + s.pkg);
+          return;
+      }
+
+      // Try native module with .so extension
+      if (tryLoadNativeModule(s.pkg + ".so", alias, noLibName, defineModuleExports)) {
+          trace("Native module loaded: " + s.pkg + ".so");
+          return;
+      }
+  }
+
   std::string path;
+  std::string src;
+  bool loaded = false;
 
   for (const auto& ext : searchExtensions) {
-    std::string candidatePath = s.pkg + ext;
-
-    // 1. Try direct path
-    f.open(candidatePath);
-    if (f) {
-      path = candidatePath;
-      break;
-    }
-    f.clear();
-
-    bool isStdModule = (s.pkg.rfind("std/", 0) == 0);
-    if (isStdModule) {
-      // 2. Try build/std/...
-      std::string exeDirStdPath = "build/" + candidatePath;
-      f.open(exeDirStdPath);
-      if (f) {
-        path = exeDirStdPath;
-        break;
+      std::string candidatePath = s.pkg + ext;
+      if (auto content = readVirtualFile(candidatePath)) {
+          path = candidatePath;
+          src = std::move(*content);
+          loaded = true;
+          break;
       }
-      f.clear();
-
-      // 3. Try src/stdlib/...
-      std::string srcStdPath = "src/stdlib/" + candidatePath;
-      f.open(srcStdPath);
-      if (f) {
-        path = srcStdPath;
-        break;
-      }
-      f.clear();
-    } else {
-      // 4. Try packages/...
-      std::string pkgPath = "packages/" + candidatePath;
-      f.open(pkgPath);
-      if (f) {
-        path = pkgPath;
-        break;
-      }
-      f.clear();
-
-      std::string stripped = s.pkg;
-      if (!stripped.empty() && stripped[0] == '@') stripped = s.pkg.substr(1);
-      std::string altPath = "packages/" + stripped + ext;
-      f.open(altPath);
-      if (f) {
-        path = altPath;
-        break;
-      }
-      f.clear();
-    }
   }
 
-  if (!f.is_open()) {
-    throw RuntimeError("Cannot open module '" + s.pkg + "'. (Expected .sfpp or .spp)");
+  if (!loaded && !isVirtualModule) {
+      std::ifstream f;
+      for (const auto& ext : searchExtensions) {
+          std::string candidatePath = s.pkg + ext;
+
+          // 1. Try direct path
+          f.open(candidatePath);
+          if (f) {
+              path = candidatePath;
+              std::ostringstream ss;
+              ss << f.rdbuf();
+              src = ss.str();
+              loaded = true;
+              break;
+          }
+          f.clear();
+
+          bool isStdModule = (s.pkg.rfind("std/", 0) == 0);
+          if (isStdModule) {
+              // 2. Try build/std/...
+              std::string exeDirStdPath = "build/" + candidatePath;
+              f.open(exeDirStdPath);
+              if (f) {
+                  path = exeDirStdPath;
+                  std::ostringstream ss;
+                  ss << f.rdbuf();
+                  src = ss.str();
+                  loaded = true;
+                  break;
+              }
+              f.clear();
+
+              // 3. Try src/stdlib/...
+              std::string srcStdPath = "src/stdlib/" + candidatePath;
+              f.open(srcStdPath);
+              if (f) {
+                  path = srcStdPath;
+                  std::ostringstream ss;
+                  ss << f.rdbuf();
+                  src = ss.str();
+                  loaded = true;
+                  break;
+              }
+              f.clear();
+
+              // 4. Try <exeDir>/std/...
+              std::string exeDir = getExecutableDir();
+              if (!exeDir.empty()) {
+                  std::string exeStdPath = (std::filesystem::path(exeDir) / candidatePath).string();
+                  f.open(exeStdPath);
+                  if (f) {
+                      path = exeStdPath;
+                      std::ostringstream ss;
+                      ss << f.rdbuf();
+                      src = ss.str();
+                      loaded = true;
+                      break;
+                  }
+                  f.clear();
+              }
+          } else {
+              // 4. Try packages/...
+              std::string pkgPath = "packages/" + candidatePath;
+              f.open(pkgPath);
+              if (f) {
+                  path = pkgPath;
+                  std::ostringstream ss;
+                  ss << f.rdbuf();
+                  src = ss.str();
+                  loaded = true;
+                  break;
+              }
+              f.clear();
+
+              std::string stripped = s.pkg;
+              if (!stripped.empty() && stripped[0] == '@') stripped = s.pkg.substr(1);
+              std::string altPath = "packages/" + stripped + ext;
+              f.open(altPath);
+              if (f) {
+                  path = altPath;
+                  std::ostringstream ss;
+                  ss << f.rdbuf();
+                  src = ss.str();
+                  loaded = true;
+                  break;
+              }
+              f.clear();
+          }
+      }
   }
 
-
-  std::ostringstream ss;
-  ss << f.rdbuf();
-  std::string src = ss.str();
+  if (!loaded) {
+      if (isVirtualModule) {
+          throw RuntimeError("Cannot open virtual module '" + s.pkg + "'. (Expected .sfpp or .spp)");
+      }
+      throw RuntimeError("Cannot open module '" + s.pkg + "'. (Expected .sfpp or .spp)");
+  }
 
   Lexer lex(src, path);
   auto tokens = lex.tokenize();
@@ -990,7 +1333,7 @@ void Interpreter::execImport(const ImportStmt &s) {
   currentEnv_ = moduleEnv;
 
   std::string absPath = path;
-  if (path != "<repl>" && !path.empty()) {
+  if (path != "<repl>" && !path.empty() && !isEmulatedSfppPath(path)) {
       try {
           absPath = std::filesystem::absolute(path).string();
       } catch (...) {}
@@ -1144,18 +1487,169 @@ void Interpreter::execTryCatch(const TryCatchStmt &s) {
 void Interpreter::execMatch(const MatchStmt &s) {
   auto val = evalExpr(*s.value);
   for (auto &c : s.cases) {
-    if (c.pattern == nullptr) {
-      // Default/wildcard case
-      execStmt(*c.body);
-      return;
+    bool matched = false;
+    for (auto &pattern : c.patterns) {
+      if (pattern == nullptr) {
+        // Default/wildcard case
+        matched = true;
+        break;
+      }
+      if (matchPattern(val, pattern)) {
+        matched = true;
+        break;
+      }
     }
-    auto pat = evalExpr(*c.pattern);
-    if (val.equals(pat)) {
+    if (matched) {
       execStmt(*c.body);
       return;
     }
   }
   throw RuntimeError("No matching case in match expression", s.line);
+}
+
+void Interpreter::execDestructure(const DestructureStmt &s) {
+  ValuePtr val = evalExpr(*s.initializer);
+
+  if (s.isListPattern) {
+    if (!val.isList()) {
+      throw TypeError("Cannot destructure non-list value of type '" +
+                          val.typeName() + "' as list",
+                      s.line);
+    }
+    auto list = val.asList();
+    for (size_t i = 0; i < s.bindings.size(); i++) {
+      const auto &b = s.bindings[i];
+      ValuePtr elem;
+      if (i < list->elements.size()) {
+        elem = list->elements[i];
+      } else if (b.defaultVal) {
+        elem = evalExpr(*b.defaultVal);
+      } else {
+        elem = makeNull();
+      }
+      currentEnv_->define(b.name, elem, true);
+    }
+  } else {
+    if (!val.isDict()) {
+      throw TypeError("Cannot destructure non-dict value of type '" +
+                          val.typeName() + "' as dict",
+                      s.line);
+    }
+    auto dict = val.asDict();
+    for (const auto &b : s.bindings) {
+      ValuePtr elem;
+      if (dict->has(b.key)) {
+        elem = dict->get(b.key);
+      } else if (b.defaultVal) {
+        elem = evalExpr(*b.defaultVal);
+      } else {
+        elem = makeNull();
+      }
+      currentEnv_->define(b.name, elem, true);
+    }
+  }
+
+  trace("Destructure: " + s.keyword + " " +
+        std::to_string(s.bindings.size()) + " bindings");
+}
+
+bool Interpreter::matchPattern(const ValuePtr& val, const ExprPtr& pattern) {
+  // Type guard pattern
+  if (auto* tg = std::get_if<TypeGuardExpr>(&pattern->data)) {
+    return checkTypeGuard(val, tg->typeName, tg->varName);
+  }
+  // Range pattern
+  if (auto* re = std::get_if<RangeExpr>(&pattern->data)) {
+    return checkRange(val, re);
+  }
+  // Literal/value pattern
+  auto patVal = evalExpr(*pattern);
+  return val.equals(patVal);
+}
+
+bool Interpreter::checkTypeGuard(const ValuePtr& val, const std::string& typeName, const std::string& varName) {
+  bool matches = false;
+  std::string normalizedType = typeName;
+  
+  // Normalize type names
+  if (typeName == "int_8" || typeName == "int_16" || typeName == "int_32" || typeName == "int_64" ||
+      typeName == "uint_8" || typeName == "uint_16" || typeName == "uint_32" || typeName == "uint_64") {
+    matches = val.isInt();
+  } else if (typeName == "float_32" || typeName == "float_64") {
+    matches = val.isFloat();
+  } else if (typeName == "str") {
+    matches = val.isStr();
+  } else if (typeName == "bool") {
+    matches = val.isBool();
+  } else if (typeName == "char") {
+    matches = val.isStr() && val.asStr().size() == 1;
+  } else if (typeName == "list") {
+    matches = val.isList();
+  } else if (typeName == "dict") {
+    matches = val.isDict();
+  } else if (typeName == "set") {
+    matches = val.isSet();
+  } else if (typeName == "matrix") {
+    // Matrix type not represented in Value variant; treat as non-matching.
+    matches = false;
+  }
+  
+  if (matches && !varName.empty()) {
+    // Bind the variable in the current environment
+    currentEnv_->define(varName, val, true);
+  }
+  
+  return matches;
+}
+
+bool Interpreter::checkRange(const ValuePtr& val, const RangeExpr* range) {
+  // Evaluate range bounds
+  auto startVal = evalExpr(*range->start);
+  auto endVal = evalExpr(*range->end);
+  
+  // Only support numeric ranges for now
+  if (val.isInt() && startVal.isInt() && endVal.isInt()) {
+    int64_t v = val.asInt();
+    int64_t start = startVal.asInt();
+    int64_t end = endVal.asInt();
+    if (range->inclusive) {
+      return v >= start && v <= end;
+    } else {
+      return v >= start && v < end;
+    }
+  }
+  if (val.isFloat() && startVal.isFloat() && endVal.isFloat()) {
+    double v = val.asFloat();
+    double start = startVal.asFloat();
+    double end = endVal.asFloat();
+    if (range->inclusive) {
+      return v >= start && v <= end;
+    } else {
+      return v >= start && v < end;
+    }
+  }
+  // Mixed int/float
+  if (val.isInt() && startVal.isFloat() && endVal.isFloat()) {
+    double v = val.asInt();
+    double start = startVal.asFloat();
+    double end = endVal.asFloat();
+    if (range->inclusive) {
+      return v >= start && v <= end;
+    } else {
+      return v >= start && v < end;
+    }
+  }
+  if (val.isFloat() && startVal.isInt() && endVal.isInt()) {
+    double v = val.asFloat();
+    double start = startVal.asInt();
+    double end = endVal.asInt();
+    if (range->inclusive) {
+      return v >= start && v <= end;
+    } else {
+      return v >= start && v < end;
+    }
+  }
+  return false;
 }
 
 // --- evalExpr
@@ -1205,6 +1699,8 @@ ValuePtr Interpreter::evalExpr(const Expr &e) {
           return evalNew(node);
         if constexpr (std::is_same_v<T, TernaryExpr>)
           return evalTernary(node);
+        if constexpr (std::is_same_v<T, MatchExpr>)
+          return evalMatchExpr(node);
         if constexpr (std::is_same_v<T, LambdaExpr>) {
           auto fn = std::make_shared<FunctionValue>();
           fn->name = "<lambda>";
@@ -1254,6 +1750,12 @@ ValuePtr Interpreter::evalExpr(const Expr &e) {
         }
         if constexpr (std::is_same_v<T, DeleteExpr>) {
           return evalDelete(node);
+        }
+        if constexpr (std::is_same_v<T, RangeExpr>) {
+          return evalRangeExpr(node);
+        }
+        if constexpr (std::is_same_v<T, TypeGuardExpr>) {
+          return evalTypeGuardExpr(node);
         }
         return makeNull();
       },
@@ -1364,52 +1866,14 @@ ValuePtr Interpreter::evalBinary(const BinaryExpr &e) {
 
     if (stream == "<Terminal.Out>" || stream == "<stdout>" ||
         stream == "<Terminal.Err>" || stream == "<stderr>" ||
-        stream == "<Terminal.Warn>" || stream == "<stdwarn>" ||
-        stream == "<Terminal.Return>") {
+        stream == "<Terminal.Warn>" || stream == "<stdwarn>") {
+      *stderr_ << "[DEPRECATION] Line " << e.line
+               << ": Stream operator << is deprecated. Use Terminal.Out(\"text\") instead.\n";
       auto right = evalExpr(*e.right);
       
-      if (stream == "<Terminal.Return>") {
-        std::string severity = "E";
-        std::string msg = "Error occurred";
-        if (right.isFn()) {
-          std::string name = right.asFn()->name;
-          if (name == "TIO.E" || name == "TIO.Err" || name == "TIO.err") {
-            severity = "E";
-            msg = "Error occurred";
-          } else if (name == "TIO.FE" || name == "TIO.F_Err" || name == "TIO.f_err") {
-            severity = "FE";
-            msg = "Fatal error occurred";
-          } else if (name == "TIO.W" || name == "TIO.w") {
-            severity = "W";
-            msg = "Warning occurred";
-          }
-        } else if (right.isDict()) {
-          auto sVal = right.asDict()->get("severity");
-          auto mVal = right.asDict()->get("message");
-          auto cVal = right.asDict()->get("code");
-          auto catVal = right.asDict()->get("category");
-          if (!sVal.isNull()) severity = sVal.toString();
-          if (!mVal.isNull()) msg = mVal.toString();
-          // Prepend [category] and/or [code] to the message if present
-          std::string prefix;
-          if (!catVal.isNull()) prefix += "[" + catVal.toString() + "] ";
-          if (!cVal.isNull())   prefix += "[" + cVal.toString() + "] ";
-          if (!prefix.empty()) msg = prefix + msg;
-        } else {
-          msg = right.toString();
-        }
-
-        if (severity == "W") {
-          printErr("[WARN] line " + std::to_string(e.line) + ": " + msg + "\n");
-        } else if (severity == "FE") {
-          throw FatalError(msg, e.line, "FE_TIO_Err");
-        } else {
-          throw RuntimeError(msg, e.line, "E_TIO_Err");
-        }
-        return left;
-      }
-
+      // (TIO error/warning handling removed — use throw instead)
       std::string msg = right.toString();
+
       if (stream == "<Terminal.Out>" || stream == "<stdout>") {
         print(msg);
       } else if (stream == "<Terminal.Err>" || stream == "<stderr>") {
@@ -1808,6 +2272,11 @@ ValuePtr Interpreter::evalCall(const CallExpr &e) {
   for (auto &a : e.args)
     args.push_back(evalExpr(*a));
 
+  // Build named-argument map (Python-like: name: value)
+  std::map<std::string, ValuePtr> named;
+  for (auto &kv : e.namedArgs)
+    named[kv.first] = evalExpr(*kv.second);
+
   // Intercept MemberExpr for method calls
   if (auto *mem = std::get_if<MemberExpr>(&e.callee->data)) {
     auto obj = evalExpr(*mem->object);
@@ -1841,7 +2310,7 @@ ValuePtr Interpreter::evalCall(const CallExpr &e) {
     if (obj.isClassInst()) {
       auto inst = obj.asClassInst();
       if (inst->members->hasLocal(mem->member) || inst->members->has(mem->member)) {
-        return callMethod(inst, mem->member, std::move(args), e.line);
+        return callMethodNamed(inst, mem->member, std::move(args), std::move(named), e.line);
       }
       throw RuntimeError("Method '" + mem->member + "' not found on " + inst->def->name, e.line);
     }
@@ -1850,14 +2319,14 @@ ValuePtr Interpreter::evalCall(const CallExpr &e) {
       auto inst = obj.asStructInst();
       auto it = inst->fields.find(mem->member);
       if (it != inst->fields.end() && it->second.isFn()) {
-        return callFunction(it->second.asFn(), std::move(args), e.line);
+        return callFunctionNamed(it->second.asFn(), std::move(args), std::move(named), e.line);
       }
       throw RuntimeError("Method/Field '" + mem->member + "' not found on struct " + inst->def->name, e.line);
     }
     
     if (obj.isDict()) {
       auto v = obj.asDict()->get(mem->member);
-      if (!v.isNull() && v.isFn()) return callFunction(v.asFn(), std::move(args), e.line);
+      if (!v.isNull() && v.isFn()) return callFunctionNamed(v.asFn(), std::move(args), std::move(named), e.line);
       return callBuiltinMethod(obj, mem->member, std::move(args), e.line);
     }
     
@@ -1869,7 +2338,7 @@ ValuePtr Interpreter::evalCall(const CallExpr &e) {
   auto callee = evalExpr(*e.callee);
 
   if (callee.isFn()) {
-    return callFunction(callee.asFn(), std::move(args), e.line);
+    return callFunctionNamed(callee.asFn(), std::move(args), std::move(named), e.line);
   }
 
   if (callee.isClassDef()) {
@@ -1879,25 +2348,17 @@ ValuePtr Interpreter::evalCall(const CallExpr &e) {
     inst->def = def;
     inst->members = std::make_shared<Environment>(def->methods);
 
-    // Initialize fields with defaults
+     // Initialize fields with defaults
     for (auto &[fname, ftype] : def->fields) {
       if (!inst->members->hasLocal(fname))
         inst->members->define(fname, makeNull(), true);
     }
 
-    // Run ordered constructors
-    for (auto &[n, method] : def->ctorOrder) {
-      if (inst->members->has(method)) {
-        auto mv = inst->members->get(method);
-        if (mv.isFn())
-          callMethod(inst, method, args, e.line);
-      }
+    // Constructor: call seq ClassName() if it exists
+    std::string ctorName = def->name;
+    if (inst->members->has(ctorName)) {
+      callMethodNamed(inst, ctorName, args, named, e.line);
     }
-    // If there's an 'init' or 'constructor' method, call it
-    if (inst->members->has("init"))
-      callMethod(inst, "init", args, e.line);
-    else if (inst->members->has("constructor"))
-      callMethod(inst, "constructor", args, e.line);
 
     return makeClassInst(inst);
   }
@@ -1928,6 +2389,12 @@ void Interpreter::printTraceback(std::ostream& os) const {
 
 ValuePtr Interpreter::callFunction(std::shared_ptr<FunctionValue> fn,
                                    std::vector<ValuePtr> args, int line) {
+  return callFunctionNamed(fn, std::move(args), {}, line);
+}
+
+ValuePtr Interpreter::callFunctionNamed(std::shared_ptr<FunctionValue> fn,
+                                        std::vector<ValuePtr> args,
+                                        std::map<std::string, ValuePtr> named, int line) {
   trace("Call: function '" + fn->name + "'");
   fn->callCount++;
 #ifdef ENABLE_LLVM
@@ -1937,6 +2404,7 @@ ValuePtr Interpreter::callFunction(std::shared_ptr<FunctionValue> fn,
 #endif
 
   if (fn->isNative) {
+    // Native functions accept positional arguments only; named args are ignored.
     return fn->native(std::move(args));
   }
 
@@ -1969,9 +2437,41 @@ ValuePtr Interpreter::callFunction(std::shared_ptr<FunctionValue> fn,
   } guard(fileStack_, fn->definedInFile);
 
   auto callEnv = std::make_shared<Environment>(fn->closure);
+
+  // --- Python-like argument binding (positional + named + defaults) ---
+  std::set<size_t> positionalProvided;
+  for (size_t i = 0; i < args.size() && i < fn->params.size(); i++)
+    positionalProvided.insert(i);
+
+  std::set<size_t> bound;
+  auto bindParam = [&](size_t i, ValuePtr v) {
+    if (bound.count(i))
+      throw RuntimeError("Multiple values for argument '" + fn->params[i].first + "'", line, "E_ARG_404");
+    callEnv->define(fn->params[i].first, v, true);
+    bound.insert(i);
+  };
+
   for (size_t i = 0; i < fn->params.size(); i++) {
-    auto &[pname, ptype] = fn->params[i];
-    callEnv->define(pname, (i < args.size()) ? args[i] : makeNull(), true);
+    if (positionalProvided.count(i)) {
+      bindParam(i, args[i]);
+    } else if (named.count(fn->params[i].first)) {
+      bindParam(i, named[fn->params[i].first]);
+    } else if (i < fn->paramDefaults.size() && fn->paramDefaults[i]) {
+      bindParam(i, evalExpr(*fn->paramDefaults[i]));
+    } else {
+      throw RuntimeError("Missing required argument '" + fn->params[i].first + "'", line, "E_ARG_401");
+    }
+  }
+
+  // Validate named arguments (unknown name / duplicate with positional)
+  for (auto &kv : named) {
+    int idx = -1;
+    for (size_t i = 0; i < fn->params.size(); i++)
+      if (fn->params[i].first == kv.first) { idx = (int)i; break; }
+    if (idx < 0)
+      throw RuntimeError("Unknown argument '" + kv.first + "'", line, "E_ARG_403");
+    if (positionalProvided.count((size_t)idx))
+      throw RuntimeError("Multiple values for argument '" + kv.first + "'", line, "E_ARG_404");
   }
 
   auto savedEnv = currentEnv_;
@@ -1993,8 +2493,15 @@ ValuePtr Interpreter::callFunction(std::shared_ptr<FunctionValue> fn,
 }
 
 ValuePtr Interpreter::callMethod(std::shared_ptr<ClassInstance> inst,
-                                 const std::string &name,
-                                 std::vector<ValuePtr> args, int line) {
+                                const std::string &name,
+                                std::vector<ValuePtr> args, int line) {
+  return callMethodNamed(inst, name, std::move(args), {}, line);
+}
+
+ValuePtr Interpreter::callMethodNamed(std::shared_ptr<ClassInstance> inst,
+                                   const std::string &name,
+                                   std::vector<ValuePtr> args,
+                                   std::map<std::string, ValuePtr> named, int line) {
   trace("Call: method '" + name + "' on " + inst->def->name);
   if (!inst->members->has(name))
     throw RuntimeError("Method '" + name + "' not found", line);
@@ -2032,9 +2539,39 @@ ValuePtr Interpreter::callMethod(std::shared_ptr<ClassInstance> inst,
   auto callEnv = std::make_shared<Environment>(fn->closure);
   callEnv->define("self", makeClassInst(inst), false);
   callEnv->define("this", makeClassInst(inst), false);
+
+  // --- Python-like argument binding (positional + named + defaults) ---
+  std::set<size_t> positionalProvided;
+  for (size_t i = 0; i < args.size() && i < fn->params.size(); i++)
+    positionalProvided.insert(i);
+
+  std::set<size_t> bound;
+  auto bindParam = [&](size_t i, ValuePtr v) {
+    if (bound.count(i))
+      throw RuntimeError("Multiple values for argument '" + fn->params[i].first + "'", line, "E_ARG_404");
+    callEnv->define(fn->params[i].first, v, true);
+    bound.insert(i);
+  };
+
   for (size_t i = 0; i < fn->params.size(); i++) {
-    auto &[pname, _] = fn->params[i];
-    callEnv->define(pname, (i < args.size()) ? args[i] : makeNull(), true);
+    if (positionalProvided.count(i)) {
+      bindParam(i, args[i]);
+    } else if (named.count(fn->params[i].first)) {
+      bindParam(i, named[fn->params[i].first]);
+    } else if (i < fn->paramDefaults.size() && fn->paramDefaults[i]) {
+      bindParam(i, evalExpr(*fn->paramDefaults[i]));
+    } else {
+      throw RuntimeError("Missing required argument '" + fn->params[i].first + "'", line, "E_ARG_401");
+    }
+  }
+  for (auto &kv : named) {
+    int idx = -1;
+    for (size_t i = 0; i < fn->params.size(); i++)
+      if (fn->params[i].first == kv.first) { idx = (int)i; break; }
+    if (idx < 0)
+      throw RuntimeError("Unknown argument '" + kv.first + "'", line, "E_ARG_403");
+    if (positionalProvided.count((size_t)idx))
+      throw RuntimeError("Multiple values for argument '" + kv.first + "'", line, "E_ARG_404");
   }
   auto savedEnv = currentEnv_;
   currentEnv_ = callEnv;
@@ -2249,6 +2786,11 @@ ValuePtr Interpreter::evalNew(const NewExpr &e) {
   for (auto &a : e.args)
     args.push_back(evalExpr(*a));
 
+  // Build named-argument map for constructors (Python-like: name: value)
+  std::map<std::string, ValuePtr> named;
+  for (auto &kv : e.namedArgs)
+    named[kv.first] = evalExpr(*kv.second);
+
   if (classDef->isClassDef()) {
     auto def = std::get<std::shared_ptr<ClassDef>>(classDef->data);
     auto inst = std::make_shared<ClassInstance>();
@@ -2258,12 +2800,9 @@ ValuePtr Interpreter::evalNew(const NewExpr &e) {
       if (!inst->members->hasLocal(fname))
         inst->members->define(fname, makeNull(), true);
     }
-    for (auto &[n, method] : def->ctorOrder) {
-      if (inst->members->has(method))
-        callMethod(inst, method, args, e.line);
-    }
-    if (inst->members->has("init"))
-      callMethod(inst, "init", args, e.line);
+     // Constructor: call seq ClassName() if exists
+    if (inst->members->has(def->name))
+      callMethodNamed(inst, def->name, args, named, e.line);
     return makeClassInst(inst);
   }
 
@@ -2286,6 +2825,63 @@ ValuePtr Interpreter::evalTernary(const TernaryExpr &e) {
   return cond->truthy() ? evalExpr(*e.thenExpr) : evalExpr(*e.elseExpr);
 }
 
+ValuePtr Interpreter::evalMatchExpr(const MatchExpr &e) {
+  auto val = evalExpr(*e.value);
+  for (auto &c : e.cases) {
+    bool matched = false;
+    for (auto &pattern : c.patterns) {
+      if (pattern == nullptr) {
+        // Default/wildcard case
+        matched = true;
+        break;
+      }
+      if (matchPattern(val, pattern)) {
+        matched = true;
+        break;
+      }
+    }
+    if (matched) {
+      // Execute the body and return the last expression's value
+      auto savedEnv = currentEnv_;
+      pushEnv();
+      ValuePtr result = makeNull();
+      try {
+        auto &stmts = std::get<BlockStmt>(c.body->data).stmts;
+        for (size_t i = 0; i < stmts.size(); i++) {
+          // The last statement, if it's an expression statement, is the
+          // value of the match expression.
+          if (i + 1 == stmts.size()) {
+            if (auto *es = std::get_if<ExprStmt>(&stmts[i]->data)) {
+              result = evalExpr(*es->expr);
+              break;
+            }
+          }
+          execStmt(*stmts[i]);
+        }
+      } catch (ReturnSignal &ret) {
+        result = ret.value;
+      }
+      popEnv();
+      return result;
+    }
+  }
+  throw RuntimeError("No matching case in match expression", e.line);
+}
+
+ValuePtr Interpreter::evalRangeExpr(const RangeExpr &e) {
+  // Range expressions are only valid in match patterns
+  // Return a special marker or throw
+  auto start = evalExpr(*e.start);
+  auto end = evalExpr(*e.end);
+  // For now, just return the start value (not used directly)
+  return start;
+}
+
+ValuePtr Interpreter::evalTypeGuardExpr(const TypeGuardExpr &e) {
+  // Type guard expressions are only valid in match patterns
+  return makeNull();
+}
+
 ValuePtr Interpreter::evalDelete(const DeleteExpr &e) {
   ValuePtr val = evalExpr(*e.operand);
   ValuePtr targetVal = val;
@@ -2300,21 +2896,18 @@ ValuePtr Interpreter::evalDelete(const DeleteExpr &e) {
 
   if (!targetVal.isNull() && targetVal.isClassInst()) {
     auto inst = targetVal->asClassInst();
-    std::unordered_set<std::string> executed;
-    // Run ordered destructors in def->dtorOrder
-    for (auto &[n, method] : inst->def->dtorOrder) {
-      if (inst->members->has(method)) {
-        auto mv = inst->members->get(method);
-        if (mv.isFn()) {
-          std::vector<ValuePtr> emptyArgs;
-          callMethod(inst, method, emptyArgs, e.line);
-          executed.insert(method);
-        }
+    // Destructor: call seq ~ClassName() if it exists
+    std::string dtorName = "~" + inst->def->name;
+    if (inst->members->has(dtorName)) {
+      auto mv = inst->members->get(dtorName);
+      if (mv.isFn()) {
+        std::vector<ValuePtr> emptyArgs;
+        callMethod(inst, dtorName, emptyArgs, e.line);
       }
     }
-    // Also check for general "cleanup" or "destroy" or "destructor" methods if not already run
-    for (const std::string method : {"cleanup", "destroy", "destructor"}) {
-      if (executed.count(method) == 0 && inst->members->has(method)) {
+    // Fallback: call "cleanup" or "destroy" if present
+    for (const std::string method : {"cleanup", "destroy"}) {
+      if (inst->members->has(method)) {
         auto mv = inst->members->get(method);
         if (mv.isFn()) {
           std::vector<ValuePtr> emptyArgs;
@@ -2555,6 +3148,11 @@ ValuePtr Interpreter::callBuiltinMethod(ValuePtr obj, const std::string &method,
   // Dict methods
   if (obj->isDict()) {
     auto dv = obj->asDict();
+    auto stream = dv->get("__stream__");
+    if (!stream.isNull() && stream.isStr() && stream.asStr() == "<Terminal.In>" &&
+        (method == "readLine" || method == "read")) {
+      return makeStr(readLine());
+    }
     if (method == "keys") {
       auto lv = std::make_shared<ListValue>();
       for (auto &[k, v] : dv->pairs)
@@ -2581,6 +3179,30 @@ ValuePtr Interpreter::callBuiltinMethod(ValuePtr obj, const std::string &method,
     }
     if (method == "size" || method == "length" || method == "len")
       return makeInt(dv->pairs.size());
+
+    // Terminal stream-output method calls: Terminal.Out("..."), Terminal.Err("..."), Terminal.Warn("...")
+    // The Terminal dict stores stream markers as field values (e.g. field "Out" -> "<Terminal.Out>").
+    {
+      auto marker = dv->get(method);
+      if (!marker.isNull() && marker.isStr()) {
+        std::string stream = marker.asStr();
+        if (stream == "<Terminal.Out>" || stream == "<stdout>" ||
+            stream == "<Terminal.Err>" || stream == "<stderr>" ||
+            stream == "<Terminal.Warn>" || stream == "<stdwarn>") {
+          std::string msg;
+          for (auto &a : args)
+            msg += a->toString();
+          if (stream == "<Terminal.Out>" || stream == "<stdout>") {
+            print(msg);
+          } else if (stream == "<Terminal.Err>" || stream == "<stderr>") {
+            printErr(msg);
+          } else {
+            printErr("[WARN] " + msg);
+          }
+          return makeStr(stream);
+        }
+      }
+    }
   }
 
   // withProperties (no-op in interpreter)
@@ -3005,8 +3627,6 @@ void Interpreter::registerBuiltins() {
   terminal->set("Warn", makeStr("<Terminal.Warn>"));
   terminal->set("err", makeStr("<Terminal.Err>"));
   terminal->set("Err", makeStr("<Terminal.Err>"));
-  terminal->set("Return", makeStr("<Terminal.Return>"));
-  terminal->set("return", makeStr("<Terminal.Return>"));
   terminal->set("EOL", makeStr("\n"));
   terminal->set("eol", makeStr("\n"));
 
@@ -3023,110 +3643,7 @@ void Interpreter::registerBuiltins() {
   builtins->set("stdin", makeStr("<Terminal.In>"));
   builtins->set("stdwarn", makeStr("<Terminal.Warn>"));
 
-  // TIO namespace
-  auto tio = std::make_shared<DictValue>();
-
-  // TIO.E - error
-  auto tioE = std::make_shared<FunctionValue>();
-  tioE->name = "TIO.E";
-  tioE->isNative = true;
-  tioE->native = [](std::vector<ValuePtr> args) -> ValuePtr {
-      std::string msg = args.empty() ? "Error occurred" : args[0]->toString();
-      auto errObj = std::make_shared<DictValue>();
-      errObj->set("__type__", makeStr("TIO_Error"));
-      errObj->set("severity", makeStr("E"));
-      errObj->set("message", makeStr(msg));
-      return makeDict(errObj);
-  };
-  tio->set("E", makeFn(tioE));
-
-  // TIO.FE - fatal error
-  auto tioFE = std::make_shared<FunctionValue>();
-  tioFE->name = "TIO.FE";
-  tioFE->isNative = true;
-  tioFE->native = [](std::vector<ValuePtr> args) -> ValuePtr {
-      std::string msg = args.empty() ? "Fatal error occurred" : args[0]->toString();
-      auto errObj = std::make_shared<DictValue>();
-      errObj->set("__type__", makeStr("TIO_Error"));
-      errObj->set("severity", makeStr("FE"));
-      errObj->set("message", makeStr(msg));
-      return makeDict(errObj);
-  };
-  tio->set("FE", makeFn(tioFE));
-
-  // TIO.W - warning
-  auto tioW = std::make_shared<FunctionValue>();
-  tioW->name = "TIO.W";
-  tioW->isNative = true;
-  tioW->native = [](std::vector<ValuePtr> args) -> ValuePtr {
-      std::string msg = args.empty() ? "Warning occurred" : args[0]->toString();
-      auto errObj = std::make_shared<DictValue>();
-      errObj->set("__type__", makeStr("TIO_Error"));
-      errObj->set("severity", makeStr("W"));
-      errObj->set("message", makeStr(msg));
-      return makeDict(errObj);
-  };
-  tio->set("W", makeFn(tioW));
-
-  // TIO.withCategory - attaches a category string to an error/warning dict
-  auto tioWithCategory = std::make_shared<FunctionValue>();
-  tioWithCategory->name = "TIO.withCategory";
-  tioWithCategory->isNative = true;
-  tioWithCategory->native = [](std::vector<ValuePtr> args) -> ValuePtr {
-      if (args.size() < 2)
-          throw std::runtime_error("TIO.withCategory expects 2 arguments: (errorDict, category)");
-      if (!args[0]->isDict())
-          throw std::runtime_error("TIO.withCategory: first argument must be a TIO error dict");
-      args[0]->asDict()->set("category", makeStr(args[1]->toString()));
-      return args[0];
-  };
-  tio->set("withCategory", makeFn(tioWithCategory));
-
-  // TIO.withCode - attaches an error/warning code string to an error/warning dict
-  auto tioWithCode = std::make_shared<FunctionValue>();
-  tioWithCode->name = "TIO.withCode";
-  tioWithCode->isNative = true;
-  tioWithCode->native = [](std::vector<ValuePtr> args) -> ValuePtr {
-      if (args.size() < 2)
-          throw std::runtime_error("TIO.withCode expects 2 arguments: (errorDict, code)");
-      if (!args[0]->isDict())
-          throw std::runtime_error("TIO.withCode: first argument must be a TIO error dict");
-      args[0]->asDict()->set("code", makeStr(args[1]->toString()));
-      return args[0];
-  };
-  tio->set("withCode", makeFn(tioWithCode));
-
-  // TIO.withHint - attaches a hint string to an error/warning dict
-  auto tioWithHint = std::make_shared<FunctionValue>();
-  tioWithHint->name = "TIO.withHint";
-  tioWithHint->isNative = true;
-  tioWithHint->native = [](std::vector<ValuePtr> args) -> ValuePtr {
-      if (args.size() < 2)
-          throw std::runtime_error("TIO.withHint expects 2 arguments: (errorDict, hint)");
-      if (!args[0]->isDict())
-          throw std::runtime_error("TIO.withHint: first argument must be a TIO error dict");
-      args[0]->asDict()->set("hint", makeStr(args[1]->toString()));
-      return args[0];
-  };
-  tio->set("withHint", makeFn(tioWithHint));
-
-  // TIO.withContext - attaches arbitrary context data to an error/warning dict
-  auto tioWithContext = std::make_shared<FunctionValue>();
-  tioWithContext->name = "TIO.withContext";
-  tioWithContext->isNative = true;
-  tioWithContext->native = [](std::vector<ValuePtr> args) -> ValuePtr {
-      if (args.size() < 2)
-          throw std::runtime_error("TIO.withContext expects 2 arguments: (errorDict, contextValue)");
-      if (!args[0]->isDict())
-          throw std::runtime_error("TIO.withContext: first argument must be a TIO error dict");
-      args[0]->asDict()->set("context", args[1]);
-      return args[0];
-  };
-  tio->set("withContext", makeFn(tioWithContext));
-
-  builtins->set("TIO", makeDict(tio));
-
-  // Terminal.In.read()
+  // read function
   defNative("read", [this](std::vector<ValuePtr>) -> ValuePtr {
     return makeStr(readLine());
   });
@@ -3549,55 +4066,83 @@ void Interpreter::registerBuiltins() {
   });
 
   // --- IO Native Builtins ---
-  defNative("io_readfile", [](std::vector<ValuePtr> args) -> ValuePtr {
+  defNative("io_readfile", [this](std::vector<ValuePtr> args) -> ValuePtr {
     if (args.empty()) throw IOError("readfile requires file path");
     std::string path = args[0]->toString();
+    if (auto content = readVirtualFile(path)) return makeStr(*content);
+    if (isEmulatedSfppPath(path)) throw IOError("Cannot open virtual file: " + path);
     std::ifstream f(path);
     if (!f) throw IOError("Cannot open file: " + path);
     std::ostringstream ss;
     ss << f.rdbuf();
     return makeStr(ss.str());
   });
-  defNative("io_writefile", [](std::vector<ValuePtr> args) -> ValuePtr {
+  defNative("io_writefile", [this](std::vector<ValuePtr> args) -> ValuePtr {
     if (args.size() < 2) throw IOError("writefile requires path and content");
-    std::string path = args[0]->toString();
-    std::ofstream f(path);
-    if (!f) throw IOError("Cannot write to file: " + path);
-    f << args[1]->toString();
+    writeVirtualFile(args[0]->toString(), args[1]->toString());
     return makeNull();
   });
-  defNative("io_appendfile", [](std::vector<ValuePtr> args) -> ValuePtr {
+  defNative("io_appendfile", [this](std::vector<ValuePtr> args) -> ValuePtr {
     if (args.size() < 2) throw IOError("appendfile requires path and content");
-    std::string path = args[0]->toString();
-    std::ofstream f(path, std::ios_base::app);
-    if (!f) throw IOError("Cannot append to file: " + path);
-    f << args[1]->toString();
+    writeVirtualFile(args[0]->toString(), args[1]->toString(), true);
     return makeNull();
   });
-  defNative("io_fileexists", [](std::vector<ValuePtr> args) -> ValuePtr {
+  defNative("io_fileexists", [this](std::vector<ValuePtr> args) -> ValuePtr {
     if (args.empty()) return makeBool(false);
-    return makeBool(std::filesystem::exists(args[0]->toString()));
+    std::string path = args[0]->toString();
+    if (isEmulatedSfppPath(path)) return makeBool(readVirtualFile(path).has_value());
+    return makeBool(std::filesystem::exists(path));
   });
-  defNative("io_deletefile", [](std::vector<ValuePtr> args) -> ValuePtr {
+  defNative("io_deletefile", [this](std::vector<ValuePtr> args) -> ValuePtr {
     if (args.empty()) throw IOError("deletefile requires file path");
-    std::filesystem::remove(args[0]->toString());
+    std::string path = args[0]->toString();
+    if (isEmulatedSfppPath(path)) throw IOError("Virtual filesystem is read-only: " + path);
+    std::filesystem::remove(path);
     return makeNull();
   });
-  defNative("io_readlines", [](std::vector<ValuePtr> args) -> ValuePtr {
+  defNative("io_readlines", [this](std::vector<ValuePtr> args) -> ValuePtr {
     if (args.empty()) throw IOError("readlines requires file path");
     std::string path = args[0]->toString();
+    auto lv = std::make_shared<ListValue>();
+
+    if (auto content = readVirtualFile(path)) {
+      std::size_t start = 0;
+      while (start <= content->size()) {
+        std::size_t end = content->find('\n', start);
+        if (end == std::string::npos) {
+          if (start < content->size()) lv->elements.push_back(makeStr(content->substr(start)));
+          break;
+        }
+        lv->elements.push_back(makeStr(content->substr(start, end - start)));
+        start = end + 1;
+      }
+      return makeList(lv);
+    }
+    if (isEmulatedSfppPath(path)) throw IOError("Cannot open virtual file: " + path);
+
     std::ifstream f(path);
     if (!f) throw IOError("Cannot open file: " + path);
-    auto lv = std::make_shared<ListValue>();
     std::string line;
     while (std::getline(f, line)) {
       lv->elements.push_back(makeStr(line));
     }
     return makeList(lv);
   });
-  defNative("io_writelines", [](std::vector<ValuePtr> args) -> ValuePtr {
+  defNative("io_writelines", [this](std::vector<ValuePtr> args) -> ValuePtr {
     if (args.size() < 2) throw IOError("writelines requires path and list");
     std::string path = args[0]->toString();
+    if (isEmulatedSfppPath(path)) {
+      if (args[1]->isList()) {
+        std::string content;
+        for (auto& elem : args[1]->asList()->elements) {
+          content += elem->toString();
+          content.push_back('\n');
+        }
+        writeVirtualFile(path, content);
+      }
+      return makeNull();
+    }
+
     std::ofstream f(path);
     if (!f) throw IOError("Cannot write to file: " + path);
     if (args[1]->isList()) {
@@ -3610,9 +4155,15 @@ void Interpreter::registerBuiltins() {
   defNative("io_cwd", [](std::vector<ValuePtr>) -> ValuePtr {
     return makeStr(std::filesystem::current_path().string());
   });
-  defNative("io_listdir", [](std::vector<ValuePtr> args) -> ValuePtr {
+  defNative("io_listdir", [this](std::vector<ValuePtr> args) -> ValuePtr {
     std::string path = args.empty() ? "." : args[0]->toString();
     auto lv = std::make_shared<ListValue>();
+    if (isEmulatedSfppPath(path) || path == "/emulated/sfpp") {
+      for (const auto& entry : listVirtualFiles(path)) {
+        lv->elements.push_back(makeStr(entry));
+      }
+      return makeList(lv);
+    }
     if (std::filesystem::exists(path) && std::filesystem::is_directory(path)) {
       for (const auto& entry : std::filesystem::directory_iterator(path)) {
         lv->elements.push_back(makeStr(entry.path().filename().string()));
@@ -3620,17 +4171,23 @@ void Interpreter::registerBuiltins() {
     }
     return makeList(lv);
   });
-  defNative("io_isdir", [](std::vector<ValuePtr> args) -> ValuePtr {
+  defNative("io_isdir", [this](std::vector<ValuePtr> args) -> ValuePtr {
     if (args.empty()) return makeBool(false);
-    return makeBool(std::filesystem::is_directory(args[0]->toString()));
+    std::string path = args[0]->toString();
+    if (isEmulatedSfppPath(path)) return makeBool(false);
+    return makeBool(std::filesystem::is_directory(path));
   });
-  defNative("io_isfile", [](std::vector<ValuePtr> args) -> ValuePtr {
+  defNative("io_isfile", [this](std::vector<ValuePtr> args) -> ValuePtr {
     if (args.empty()) return makeBool(false);
-    return makeBool(std::filesystem::is_regular_file(args[0]->toString()));
+    std::string path = args[0]->toString();
+    if (isEmulatedSfppPath(path)) return makeBool(readVirtualFile(path).has_value());
+    return makeBool(std::filesystem::is_regular_file(path));
   });
-  defNative("io_mkdir", [](std::vector<ValuePtr> args) -> ValuePtr {
+  defNative("io_mkdir", [this](std::vector<ValuePtr> args) -> ValuePtr {
     if (args.empty()) throw IOError("mkdir requires path");
-    std::filesystem::create_directories(args[0]->toString());
+    std::string path = args[0]->toString();
+    if (isEmulatedSfppPath(path)) throw IOError("Virtual filesystem is read-only: " + path);
+    std::filesystem::create_directories(path);
     return makeNull();
   });
 
@@ -3958,6 +4515,148 @@ void Interpreter::registerBuiltins() {
     }
     return makeInt(0);
   });
+
+  // --- I2C / SPI / UART / PWM simulation (host). Embedded backend overrides. ---
+  defNative("iot_i2c_init", [](std::vector<ValuePtr> args) -> ValuePtr {
+    (void)args;
+    return makeBool(true);
+  });
+  defNative("iot_i2c_write_register", [this](std::vector<ValuePtr> args) -> ValuePtr {
+    if (args.size() < 4) return makeBool(false);
+    int bus = (int)args[0]->asInt();
+    int addr = (int)args[1]->asInt();
+    int reg  = (int)args[2]->asInt();
+    int data = (int)args[3]->asInt();
+    i2cRegisters_[bus][addr][reg] = data;
+    return makeBool(true);
+  });
+  defNative("iot_i2c_read_register", [this](std::vector<ValuePtr> args) -> ValuePtr {
+    if (args.size() < 3) return makeInt(0);
+    int bus = (int)args[0]->asInt();
+    int addr = (int)args[1]->asInt();
+    int reg  = (int)args[2]->asInt();
+    auto it = i2cRegisters_.find(bus);
+    if (it != i2cRegisters_.end()) {
+      auto it2 = it->second.find(addr);
+      if (it2 != it->second.end()) {
+        auto it3 = it2->second.find(reg);
+        if (it3 != it2->second.end()) return makeInt(it3->second);
+      }
+    }
+    return makeInt(0);
+  });
+  defNative("iot_i2c_write", [](std::vector<ValuePtr> args) -> ValuePtr {
+    (void)args;
+    return makeBool(true);
+  });
+  defNative("iot_i2c_read", [](std::vector<ValuePtr> args) -> ValuePtr {
+    (void)args;
+    return makeList(std::make_shared<ListValue>());
+  });
+  defNative("iot_spi_init", [](std::vector<ValuePtr> args) -> ValuePtr {
+    (void)args;
+    return makeBool(true);
+  });
+  defNative("iot_spi_transfer", [](std::vector<ValuePtr> args) -> ValuePtr {
+    if (args.empty()) return makeInt(0);
+    // Handle list argument - extract last element
+    auto back = args.back();
+    if (back->isList()) {
+      auto list = back->asList();
+      if (list->elements.empty()) return makeInt(0);
+      return makeInt((int)list->elements.back()->asInt());
+    }
+    return makeInt((int)back->asInt()); // loopback of last byte on host
+  });
+  defNative("iot_uart_init", [](std::vector<ValuePtr> args) -> ValuePtr {
+    (void)args;
+    return makeBool(true);
+  });
+  defNative("iot_uart_write", [](std::vector<ValuePtr> args) -> ValuePtr {
+    (void)args;
+    return makeBool(true);
+  });
+  defNative("iot_uart_read", [](std::vector<ValuePtr> args) -> ValuePtr {
+    (void)args;
+    return makeStr("");
+  });
+  defNative("iot_pwm_init", [](std::vector<ValuePtr> args) -> ValuePtr {
+    (void)args;
+    return makeBool(true);
+  });
+  defNative("iot_pwm_write", [this](std::vector<ValuePtr> args) -> ValuePtr {
+    if (args.size() < 2) return makeBool(false);
+    int pin = (int)args[0]->asInt();
+    pwmDuty_[pin] = (int)args[1]->asInt();
+    return makeBool(true);
+  });
+  // === std/net native functions (desktop simulation) ===
+  defNative("net_tcp_connect", [](std::vector<ValuePtr> args) -> ValuePtr {
+    if (args.size() < 2) return makeInt(-1);
+    // Return a simulated socket ID
+    return makeInt(42);
+  });
+  defNative("net_tcp_send", [](std::vector<ValuePtr> args) -> ValuePtr {
+    if (args.size() < 2) return makeBool(false);
+    return makeBool(true);
+  });
+  defNative("net_tcp_recv", [](std::vector<ValuePtr> args) -> ValuePtr {
+    if (args.size() < 2) return makeStr("");
+    return makeStr("simulated response");
+  });
+  defNative("net_tcp_close", [](std::vector<ValuePtr> args) -> ValuePtr {
+    return makeBool(true);
+  });
+  defNative("net_udp_send", [](std::vector<ValuePtr> args) -> ValuePtr {
+    if (args.size() < 3) return makeBool(false);
+    return makeBool(true);
+  });
+  defNative("net_udp_recv", [](std::vector<ValuePtr> args) -> ValuePtr {
+    return makeStr("simulated udp data");
+  });
+  defNative("net_http_get", [](std::vector<ValuePtr> args) -> ValuePtr {
+    if (args.empty()) return makeStr("");
+    return makeStr("{\"status\": 200, \"body\": \"simulated HTTP response\"}");
+  });
+  defNative("net_http_post", [](std::vector<ValuePtr> args) -> ValuePtr {
+    if (args.size() < 2) return makeStr("");
+    return makeStr("{\"status\": 200, \"body\": \"simulated POST response\"}");
+  });
+  defNative("net_http_put", [](std::vector<ValuePtr> args) -> ValuePtr {
+    if (args.size() < 2) return makeStr("");
+    return makeStr("{\"status\": 200, \"body\": \"simulated PUT response\"}");
+  });
+  defNative("net_http_delete", [](std::vector<ValuePtr> args) -> ValuePtr {
+    if (args.empty()) return makeStr("");
+    return makeStr("{\"status\": 200, \"body\": \"simulated DELETE response\"}");
+  });
+  defNative("net_http_patch", [](std::vector<ValuePtr> args) -> ValuePtr {
+    if (args.size() < 2) return makeStr("");
+    return makeStr("{\"status\": 200, \"body\": \"simulated PATCH response\"}");
+  });
+  defNative("net_http_server", [](std::vector<ValuePtr> args) -> ValuePtr {
+    if (args.size() < 2) return makeInt(-1);
+    return makeInt(8080);
+  });
+  defNative("net_wifi_connect", [](std::vector<ValuePtr> args) -> ValuePtr {
+    if (args.size() < 2) return makeBool(false);
+    return makeBool(true);
+  });
+  defNative("net_wifi_status", [](std::vector<ValuePtr> args) -> ValuePtr {
+    return makeStr("connected");
+  });
+  defNative("net_mqtt_connect", [](std::vector<ValuePtr> args) -> ValuePtr {
+    if (args.size() < 2) return makeInt(-1);
+    return makeInt(42);
+  });
+  defNative("net_mqtt_publish", [](std::vector<ValuePtr> args) -> ValuePtr {
+    if (args.size() < 3) return makeBool(false);
+    return makeBool(true);
+  });
+  defNative("net_mqtt_subscribe", [](std::vector<ValuePtr> args) -> ValuePtr {
+    if (args.size() < 2) return makeBool(false);
+    return makeBool(true);
+  });
   defNative("sys_process_exec", [](std::vector<ValuePtr> args) -> ValuePtr {
     if (args.empty()) return makeStr("");
     std::string cmd = args[0]->toString();
@@ -4160,8 +4859,7 @@ void Interpreter::registerBuiltins() {
   defNative("ffi_sizeof", [](std::vector<ValuePtr> args) -> ValuePtr {
     if (args.empty()) throw RuntimeError("ffi_sizeof requires a type name");
     std::string type = args[0]->toString();
-    if (type == "int" || type == "int64") return makeInt(sizeof(int64_t));
-    if (type == "int32" || type == "int") return makeInt(sizeof(int32_t));
+    if (type == "int" || type == "int32") return makeInt(sizeof(int32_t));
     if (type == "int16" || type == "short") return makeInt(sizeof(int16_t));
     if (type == "int8" || type == "char") return makeInt(sizeof(int8_t));
     if (type == "float" || type == "float64" || type == "double") return makeInt(sizeof(double));
@@ -4169,10 +4867,35 @@ void Interpreter::registerBuiltins() {
     if (type == "ptr" || type == "pointer") return makeInt(sizeof(void*));
     if (type == "bool") return makeInt(sizeof(bool));
     throw RuntimeError("ffi_sizeof: unknown type '" + type + "'");
-  });
+    });
 
-  // ==========================================
-  // HTTP Client (libcurl)
+    // ==========================================
+    // ffi.builtin — lookup any native builtin by name
+    // ==========================================
+    defNative("ffi_builtin", [this](std::vector<ValuePtr> args) -> ValuePtr {
+        if (args.empty()) throw RuntimeError("ffi.builtin expects a name argument");
+        std::string name = args[0]->toString();
+        if (!builtinsRegistry_.isDict()) throw RuntimeError("Builtins registry not available");
+        auto dict = builtinsRegistry_.asDict();
+        if (dict->has(name)) {
+            return dict->get(name);
+        }
+        // Fallback: try to resolve from libc (standard C library)
+        void* libcHandle = dlopen("libc.so.6", RTLD_NOW | RTLD_LOCAL);
+        if (!libcHandle) libcHandle = dlopen("libc.so", RTLD_NOW | RTLD_LOCAL);
+        if (libcHandle) {
+            dlerror();
+            void* sym = dlsym(libcHandle, name.c_str());
+            char* err = dlerror();
+            if (!err && sym) {
+                return makeRawPtr(sym);
+            }
+        }
+        throw RuntimeError("Unknown builtin: " + name);
+    });
+
+    // ========================================
+    // HTTP Client (libcurl)
   // ==========================================
 
   // Core HTTP request function: http_request(url, options?)

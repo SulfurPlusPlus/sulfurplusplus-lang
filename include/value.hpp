@@ -10,73 +10,97 @@
 #include <functional>
 #include <stdexcept>
 #include <complex>
+#include "gc.hpp"
 
 struct Value;
 using ValuePtr = Value;
 
 struct Environment;
+class Expr;
 
-struct FunctionValue {
+struct FunctionValue : public sulfur::GCObject {
     std::string name;
     std::vector<std::pair<std::string,std::string>> params;
+    std::vector<Expr*> paramDefaults;
     std::string retType;
-    void* body; // Stmt* (opaque to avoid circular include)
-    void* decl = nullptr; // const FnDeclStmt*
+    void* body;
+    void* decl = nullptr;
     std::shared_ptr<Environment> closure;
     bool isNative = false;
     int callCount = 0;
     std::function<ValuePtr(std::vector<ValuePtr>)> native;
     std::string definedInFile;
+
+    void mark() override;
+    void trace(std::unordered_set<sulfur::GCObject*>& visited) override;
 };
 
-struct ClassDef {
+struct ClassDef : public sulfur::GCObject {
     std::string name;
     std::vector<std::string> interfaces;
     std::shared_ptr<Environment> methods;
     std::vector<std::pair<std::string,std::string>> fields;
-    std::vector<std::pair<int,std::string>> ctorOrder;
-    std::vector<std::pair<int,std::string>> dtorOrder;
+
+    void mark() override;
+    void trace(std::unordered_set<sulfur::GCObject*>& visited) override;
 };
 
-struct ClassInstance {
+struct ClassInstance : public sulfur::GCObject {
     std::shared_ptr<ClassDef> def;
     std::shared_ptr<Environment> members;
+
+    void mark() override;
+    void trace(std::unordered_set<sulfur::GCObject*>& visited) override;
 };
 
-struct StructDef {
+struct StructDef : public sulfur::GCObject {
     std::string name;
     std::vector<std::pair<std::string,std::string>> fields;
+
+    void mark() override;
+    void trace(std::unordered_set<sulfur::GCObject*>& visited) override;
 };
 
-struct StructInstance {
+struct StructInstance : public sulfur::GCObject {
     std::shared_ptr<StructDef> def;
     std::map<std::string, ValuePtr> fields;
+
+    void mark() override;
+    void trace(std::unordered_set<sulfur::GCObject*>& visited) override;
 };
 
-struct ListValue {
+struct ListValue : public sulfur::GCObject {
     std::vector<ValuePtr> elements;
+
+    void mark() override;
+    void trace(std::unordered_set<sulfur::GCObject*>& visited) override;
 };
 
-struct SetValue {
-    std::vector<ValuePtr> elements; // ordered for simplicity
+struct SetValue : public sulfur::GCObject {
+    std::vector<ValuePtr> elements;
+
+    void mark() override;
+    void trace(std::unordered_set<sulfur::GCObject*>& visited) override;
 };
 
-struct DictValue {
+struct DictValue : public sulfur::GCObject {
     std::unordered_map<std::string, ValuePtr> pairs;
 
     ValuePtr get(const std::string& key) const;
     void set(const std::string& key, ValuePtr val);
     bool has(const std::string& key) const;
+
+    void mark() override;
+    void trace(std::unordered_set<sulfur::GCObject*>& visited) override;
 };
 
-// Pointer value (for unsafe blocks)
 struct PtrValue {
     ValuePtr* target;
     void* rawPtr = nullptr;
 };
 
 using ValueVariant = std::variant<
-    std::monostate,       // null
+    std::monostate,
     bool,
     int64_t,
     double,
@@ -182,7 +206,6 @@ inline ValuePtr makeRawPtr(void* ptr) {
   return Value(pv);
 }
 
-// Optimization: Pre-allocate common values
 struct ValueCache {
     Value nullVal;
     Value trueVal;
@@ -209,3 +232,6 @@ inline ValuePtr makeInt(int64_t i)    {
     if (i >= 0 && i <= 256) return ValueCache::get().smallInts[i];
     return Value(i);
 }
+
+// GC tracing helper
+void traceValueImpl(const ValuePtr& val, std::unordered_set<sulfur::GCObject*>& visited);

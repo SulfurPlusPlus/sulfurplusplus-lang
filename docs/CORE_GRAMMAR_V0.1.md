@@ -105,7 +105,7 @@ variable_modifier    = "let" | "var" | "const" ;
 
 ### 83. Function Declaration
 ```ebnf
-function_declaration = [ attribute_list ] , [ visibility ] , [ "async" ] , "fn" , identifier , "(" , parameters? , ")" , [ "->" , type ] , block ;
+function_declaration = [ attribute_list ] , [ visibility ] , [ "async" ] , "seq" , identifier , "(" , parameters? , ")" , [ "->" , type ] , block ;
 ```
 
 ### 84. Parameters

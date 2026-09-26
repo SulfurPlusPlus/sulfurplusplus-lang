@@ -60,6 +60,7 @@ set(CORE_SOURCES
     src/core/interpreter.cpp
     src/core/environment.cpp
     src/core/value.cpp
+    src/core/gc.cpp
     src/core/semantic/type.cpp
     src/core/semantic/symbol_table.cpp
     src/core/semantic/type_checker.cpp
@@ -68,11 +69,37 @@ set(CORE_SOURCES
     src/core/ir/builder.cpp
     src/core/ir/ast_lower.cpp
     src/core/ir/passes.cpp
-    src/core/formatter.cpp
+src/core/formatter.cpp
     src/core/linter.cpp
+    src/core/semver.cpp
+    src/tools/sulfur_toml.cpp
 )
 
 set(ALL_CORE_SOURCES ${CORE_SOURCES})
+
+# -------------------------------------------------
+# Embedded resources
+# -------------------------------------------------
+set(EMBEDDED_RESOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/resources/emulated/sfpp")
+file(GLOB_RECURSE EMBEDDED_RESOURCE_FILES CONFIGURE_DEPENDS
+     "${EMBEDDED_RESOURCE_DIR}/*")
+set(GENERATED_EMBEDDED_HEADER
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/embedded_resources.hpp")
+
+add_custom_command(
+    OUTPUT "${GENERATED_EMBEDDED_HEADER}"
+    COMMAND "${CMAKE_COMMAND}"
+            "-DEMBED_SRC_DIR=${EMBEDDED_RESOURCE_DIR}"
+            "-DEMBED_OUT=${GENERATED_EMBEDDED_HEADER}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/generate_embedded.cmake"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/generate_embedded.cmake"
+            ${EMBEDDED_RESOURCE_FILES}
+    COMMENT "Generating embedded Sulfur++ resources"
+    VERBATIM
+)
+
+add_custom_target(embedded_resources
+    DEPENDS "${GENERATED_EMBEDDED_HEADER}")
 
 if(USE_LLVM)
     list(APPEND ALL_CORE_SOURCES
@@ -86,6 +113,8 @@ endif()
 # -------------------------------------------------
 add_library(sulfur SHARED ${ALL_CORE_SOURCES})
 target_include_directories(sulfur PUBLIC include)
+target_include_directories(sulfur PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+add_dependencies(sulfur embedded_resources)
 
 if(USE_LLVM)
     target_include_directories(sulfur PUBLIC ${CLEAN_LLVM_INCLUDES})
@@ -100,11 +129,11 @@ if(CURL_FOUND)
 endif()
 
 # -------------------------------------------------
-# combust executable
+# sfpp executable (Sulfur++ Interpreter)
 # -------------------------------------------------
-add_executable(combust src/tools/combust.cpp src/tools/compiler.cpp)
-target_include_directories(combust PRIVATE include)
-target_link_libraries(combust PRIVATE sulfur)
+add_executable(sfpp src/tools/combust.cpp src/tools/compiler.cpp)
+target_include_directories(sfpp PRIVATE include)
+target_link_libraries(sfpp PRIVATE sulfur)
 
 # -------------------------------------------------
 # sfpm executable (Package Manager)
@@ -130,10 +159,10 @@ target_link_libraries(sulfur-debug PRIVATE sulfur)
 # -------------------------------------------------
 # Copy stdlib
 # -------------------------------------------------
-add_custom_command(TARGET combust POST_BUILD
+add_custom_command(TARGET sfpp POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
-            ${CMAKE_CURRENT_SOURCE_DIR}/src/stdlib
-            $<TARGET_FILE_DIR:combust>/std
+                ${CMAKE_CURRENT_SOURCE_DIR}/src/stdlib
+                $<TARGET_FILE_DIR:sfpp>/std
     COMMENT "Copying standard library (.sfpp) to build directory..."
 )
 
@@ -141,8 +170,8 @@ add_custom_command(TARGET combust POST_BUILD
 # Convenience targets
 # -------------------------------------------------
 add_custom_target(run
-    COMMAND $<TARGET_FILE:combust>
-    DEPENDS combust
+    COMMAND $<TARGET_FILE:sfpp>
+    DEPENDS sfpp
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMENT "Launching Sulfur++ REPL..."
 )
@@ -156,7 +185,7 @@ file(GLOB TEST_FILES "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.sfpp")
 foreach(TEST_PATH ${TEST_FILES})
     get_filename_component(TEST_NAME ${TEST_PATH} NAME_WE)
     add_test(NAME ${TEST_NAME}
-             COMMAND combust ${TEST_PATH}
+             COMMAND sfpp ${TEST_PATH}
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 endforeach()
 

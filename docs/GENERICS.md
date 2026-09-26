@@ -7,12 +7,11 @@ Dokumen ini mendefinisikan tipe dan fungsi generik (parameterized types) di **Su
 ## 1. Fungsi Generik (Generic Functions)
 
 ```sfpp
-fn identity<T>(value: T) -> T {
+seq identity<T>(value: T) -> T {
     return value;
 }
 
-let num = identity<int_64>(42);
-let text = identity("hello"); // Inferred type T = str
+dyn num = identity<int_64>(42);dyn text = identity("hello");// Inferred type T = str
 ```
 
 ---
@@ -26,7 +25,7 @@ struct Pair<T, U> {
 }
 
 // Inisialisasi
-let pair: Pair<int_64, str> = Pair { 
+Pair<int_64, str> pair = Pair {
     first: 10, 
     second: "hello" 
 };

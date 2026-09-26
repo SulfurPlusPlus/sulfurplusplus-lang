@@ -1,0 +1,29 @@
+// std/task.sfpp
+// Sulfur++ lightweight cooperative task scheduler.
+// Single-threaded event loop (no heavy C++ multithreading overhead). Reuses the
+// existing cooperative loop in std/events as the single source of truth.
+
+export this as std/task;
+
+import std/events;
+import std/time;
+
+// Schedule `fn` once after `ms` milliseconds.
+seq after(ms, callback) {
+    events.setTimeout(ms, callback);
+}
+
+// Schedule `fn` to repeat every `ms` milliseconds.
+seq every(ms, callback) {
+    events.setInterval(ms, callback);
+}
+
+// Run the cooperative event loop until all scheduled tasks have fired.
+seq loop() {
+    events.run();
+}
+
+// Remove all pending tasks.
+seq clear() {
+    events.tasks = [];
+}

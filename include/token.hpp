@@ -9,8 +9,7 @@ enum class TokenType {
     IDENT, CATCH_VAR,
 
     // Keywords
-    LET, VAR, AUTO,
-    FN, RETURN, CLASS, STRUCT, INTERFACE,
+    DYN, SEQ, RETURN, CLASS, STRUCT, INTERFACE,
     IF, ELSE, WHILE, FOR, IN, BREAK, CONTINUE,
     IMPORT, AS, EXPORT, EXPOSE, OVERWRITE, THIS_KW,
     UNSAFE, DEFER, TRY, CATCH, THROW,
@@ -18,6 +17,7 @@ enum class TokenType {
     NULL_KW, TRUE_KW, FALSE_KW,
     NEW, DELETE,
     MATCH,
+    DESTRUCTURE,
 
     // Types
     TYPE_INT8, TYPE_INT16, TYPE_INT32, TYPE_INT64,
@@ -51,6 +51,7 @@ enum class TokenType {
     RSHIFT_IN,     // >> (stream input)
     TILDE,         // ~ (destructor prefix)
     PLUS_NUM,      // +N> (constructor order) -- lexed as PLUS_NUM with value
+    RANGE,         // .. (range pattern)
 
     // Delimiters
     LPAREN, RPAREN,
@@ -60,10 +61,6 @@ enum class TokenType {
 
     // Annotations
     HASH, // #[...]
-
-    // Lifecycle special tokens
-    CONSTRUCTOR_ORDER, // +N>
-    DESTRUCTOR_ORDER,  // ~N>
 
     // End of file
     EOF_T,

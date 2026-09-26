@@ -1,6 +1,6 @@
 import std/io as io;
 
-fn assert(cond, name) {
+seq assert(cond, name) {
     if (!cond) {
         io.Terminal.Out << "FAIL: " << name << "\n";
         throw "Assertion failed: " + name;
@@ -9,30 +9,30 @@ fn assert(cond, name) {
 }
 
 // 1. Reference Sharing for Heap Collections (List)
-var listA = [1, 2, 3];
-var listB = listA; // Reference alias: both point to the same heap object
+dyn listA = [1, 2, 3];
+dyn listB = listA;// Reference alias: both point to the same heap object
 listB[0] = 99;
 assert(listA[0] == 99, "List assignment is reference sharing (Heap object alias)");
 
 // 2. Reference Sharing for Dictionaries
-var dictA = {"val": 100};
-var dictB = dictA;
+dyn dictA = {"val": 100};
+dyn dictB = dictA;
 dictB["val"] = 500;
 assert(dictA["val"] == 500, "Dict assignment is reference sharing");
 
 // 3. Object Lifetime & Scope Escape Safety
-fn createCollection() {
-    var localData = [10, 20, 30];
+seq createCollection() {
+    dyn localData = [10, 20, 30];
     return localData; // Safe heap return: refcount transferred to caller
 }
 
-var escapedData = createCollection();
+dyn escapedData = createCollection();
 assert(escapedData[0] == 10, "Scope escape safety for heap collection");
 assert(len(escapedData) == 3, "Escaped collection size preserved");
 
 // 4. Value Types Copy Semantics (Primitives)
-var intVal1: int = 100;
-var intVal2: int = intVal1; // Stack copy-by-value
+int intVal1 = 100;
+int intVal2 = intVal1;// Stack copy-by-value
 intVal2 = 250;
 assert(intVal1 == 100, "Primitive int_64 is independent stack copy-by-value");
 
@@ -40,32 +40,31 @@ assert(intVal1 == 100, "Primitive int_64 is independent stack copy-by-value");
 class Counter {
     count;
 
-    +1>init;
-    fn init(initial) {
+    seq Counter(initial) {
         this.count = initial;
     }
 
-    fn increment() {
+    seq increment() {
         this.count = this.count + 1;
     }
 }
 
-var c1 = new Counter(10);
-var c2 = c1; // Reference sharing
+dyn c1 = new Counter(10);
+dyn c2 = c1;// Reference sharing
 c2.increment();
 assert(c1.count == 11, "Class instance assignment is reference sharing");
 
 // 6. Unsafe Raw Pointer Semantics & Direct Mutation
-var targetValue = 42;
+dyn targetValue = 42;
 unsafe {
-    var p = &targetValue;
+    dyn p = &targetValue;
     *p = 999;
 }
 assert(targetValue == 999, "Unsafe pointer direct address mutation");
 
 // 7. Defer LIFO Execution Order
-var executionLog = [];
-fn testDeferLifecycle() {
+dyn executionLog = [];
+seq testDeferLifecycle() {
     defer {
         executionLog.push("defer_1");
     }

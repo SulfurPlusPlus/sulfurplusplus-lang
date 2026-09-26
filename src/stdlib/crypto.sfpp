@@ -1,8 +1,13 @@
 // std/crypto.sfpp
 export this as std/crypto;
+import std/ffi;
 
-expose "crypto_sha256"        as sha256;
-expose "crypto_base64_encode" as base64Encode;
-expose "crypto_base64_decode" as base64Decode;
-expose "crypto_hex_encode"    as hexEncode;
-expose "crypto_hex_decode"    as hexDecode;
+seq _b(name) {
+    return ffi.builtin(name);
+}
+
+dyn sha256 = _b("crypto_sha256");
+dyn base64Encode = _b("crypto_base64_encode");
+dyn base64Decode = _b("crypto_base64_decode");
+dyn hexEncode = _b("crypto_hex_encode");
+dyn hexDecode = _b("crypto_hex_decode");

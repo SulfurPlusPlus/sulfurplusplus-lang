@@ -5,13 +5,18 @@
 export this as std/events;
 
 import std/time;
+import std/ffi;
+
+seq _b(name) {
+    return ffi.builtin(name);
+}
 
 // Internal queue of tasks
-var tasks = [];
+dyn tasks = [];
 
 // Helper to add task
-fn addTask(delay, callback, type) {
-    var triggerTime = time.micros() + (delay * 1000);
+seq addTask(delay, callback, type) {
+    dyn triggerTime = time.micros() + (delay * 1000);
     tasks.push({
         "trigger": triggerTime,
         "callback": callback,
@@ -21,24 +26,22 @@ fn addTask(delay, callback, type) {
 }
 
 // Scheduled tasks
-fn setInterval(delay, callback) {
+seq setInterval(delay, callback) {
     addTask(delay, callback, "interval");
 }
 
-fn setTimeout(delay, callback) {
+seq setTimeout(delay, callback) {
     addTask(delay, callback, "timeout");
 }
 
 // Main event loop
-fn run() {
-    Terminal.Out << "Event loop started." << Terminal.EOL;
-    
+seq run() {
     while (len(tasks) > 0) {
-        var now = time.micros();
+        dyn now = time.micros();
         
         // Iterate through tasks
-        for (i = 0; i < len(tasks); i = i + 1) {
-            var task = tasks[i];
+        for (dyn i = 0; i < len(tasks); i = i + 1) {
+            dyn task = tasks[i];
             
             if (now >= task["trigger"]) {
                 // Execute task
@@ -49,7 +52,7 @@ fn run() {
                     tasks[i]["trigger"] = now + (task["delay"] * 1000);
                 } else {
                     // Remove timeout task
-                    tasks.remove(i);
+                    tasks = tasks.slice(0, i) + tasks.slice(i + 1);
                     i = i - 1; // Adjust index
                 }
             }

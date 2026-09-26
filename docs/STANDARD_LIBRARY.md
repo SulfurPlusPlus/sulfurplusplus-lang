@@ -26,7 +26,7 @@ import std.io;
 import std.math::{sqrt};
 import std.http as http;
 
-fn main() {
+seq main() {
     print("Sqrt of 16: ${sqrt(16.0)}");
 }
 ```

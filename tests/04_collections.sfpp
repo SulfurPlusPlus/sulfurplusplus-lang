@@ -1,7 +1,7 @@
 import std/io as io;
 import std/collections as col;
 
-fn assert(cond, name) {
+seq assert(cond, name) {
     if (!cond) {
         io.Terminal.Out << "FAIL: " << name << "\n";
         throw "Assertion failed: " + name;
@@ -10,7 +10,7 @@ fn assert(cond, name) {
 }
 
 // Lists
-var arr = [10, 20, 30, 40];
+dyn arr = [10, 20, 30, 40];
 assert(len(arr) == 4, "len(arr) == 4");
 assert(arr[0] == 10, "arr[0] == 10");
 assert(arr[3] == 40, "arr[3] == 40");
@@ -18,14 +18,14 @@ arr[1] = 99;
 assert(arr[1] == 99, "arr[1] update");
 
 // Dictionaries
-var d = {"lang": "Sulfur++", "version": 1};
+dyn d = {"lang": "Sulfur++", "version": 1};
 assert(d["lang"] == "Sulfur++", "d['lang']");
 assert(d["version"] == 1, "d['version']");
 d["author"] = "Sulfur++";
 assert(d["author"] == "Sulfur++", "d['author'] insertion");
 
 // Nested matrix
-var mat = [
+dyn mat = [
     [1, 2],
     [3, 4]
 ];

@@ -11,7 +11,7 @@ Setiap executable Sulfur++ dimulai dari fungsi `main()`:
 ```sfpp
 import std.io;
 
-fn main() {
+seq main() {
     print("Hello, Sulfur++");
 }
 ```
@@ -30,7 +30,7 @@ import std.math::{sqrt, sin};
 
 const VERSION: str = "1.0.0";
 
-fn main() {
+seq main() {
     print("Sulfur++ Version: ${VERSION}");
 }
 ```

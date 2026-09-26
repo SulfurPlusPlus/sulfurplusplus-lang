@@ -1,6 +1,6 @@
 import std/io as io;
 
-fn assert(cond, name) {
+seq assert(cond, name) {
     if (!cond) {
         io.Terminal.Out << "FAIL: " << name << "\n";
         throw "Assertion failed: " + name;
@@ -9,30 +9,30 @@ fn assert(cond, name) {
 }
 
 // 1. Function Call Stack & Local Frame Isolation
-fn recurseSum(n) {
+seq recurseSum(n) {
     if (n <= 1) {
         return 1;
     }
     return n + recurseSum(n - 1);
 }
 
-var sum10 = recurseSum(10);
+dyn sum10 = recurseSum(10);
 assert(sum10 == 55, "Call frame recursion and return propagation");
 
 // 2. Closure Environment Capturing & Multiple Instances
-fn makeMultiplier(factor) {
-    return fn(x) {
+seq makeMultiplier(factor) {
+    return seq(x) {
         return x * factor;
     };
 }
 
-var doubleFn = makeMultiplier(2);
-var tripleFn = makeMultiplier(3);
+dyn doubleFn = makeMultiplier(2);
+dyn tripleFn = makeMultiplier(3);
 assert(doubleFn(5) == 10, "Closure environment instance 1 isolation");
 assert(tripleFn(5) == 15, "Closure environment instance 2 isolation");
 
 // 3. Control Flow Signals (Break & Continue in Nested Loops)
-var controlFlowLog = [];
+dyn controlFlowLog = [];
 for (i in [1, 2, 3]) {
     for (j in [10, 20, 30]) {
         if (j == 20) {
@@ -50,8 +50,8 @@ assert(controlFlowLog[0] == 110, "Control flow log index 0");
 assert(controlFlowLog[1] == 130, "Control flow log index 1");
 
 // 4. Exception Propagation with Nested Try-Catch-Finally
-var tryCatchLog = [];
-fn riskyOperation(fail) {
+dyn tryCatchLog = [];
+seq riskyOperation(fail) {
     try {
         tryCatchLog.push("try_start");
         if (fail) {
@@ -81,17 +81,16 @@ assert(tryCatchLog[3] == "caught_outer", "Re-throw propagated to outer caller");
 class Account {
     balance;
 
-    +1>init;
-    fn init(initial) {
+    seq Account(initial) {
         this.balance = initial;
     }
 
-    fn deposit(amount) {
+    seq deposit(amount) {
         this.balance = this.balance + amount;
         return this.balance;
     }
 
-    fn withdraw(amount) {
+    seq withdraw(amount) {
         if (amount > this.balance) {
             throw "Insufficient funds";
         }
@@ -100,11 +99,11 @@ class Account {
     }
 }
 
-var acc = new Account(1000);
+dyn acc = new Account(1000);
 assert(acc.deposit(500) == 1500, "Method dispatch deposit");
 assert(acc.withdraw(300) == 1200, "Method dispatch withdraw");
 
-var withdrawFailed = false;
+dyn withdrawFailed = false;
 try {
     acc.withdraw(5000);
 } catch (e) {

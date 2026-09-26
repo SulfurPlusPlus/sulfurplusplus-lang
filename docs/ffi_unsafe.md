@@ -24,10 +24,8 @@ Both require explicit opt-in — no accidental system access.
 ```sfpp
 unsafe {
     // Unsafe operations allowed here
-    var ptr = sys_memory_alloc(1024);
-    sys_memory_write(ptr, 42);
-    var val = sys_memory_read(ptr);
-    sys_memory_free(ptr);
+    dyn ptr = sys_memory_alloc(1024);    sys_memory_write(ptr, 42);
+    dyn val = sys_memory_read(ptr);    sys_memory_free(ptr);
 }
 ```
 
@@ -54,9 +52,8 @@ unsafe {
 ```sfpp
 import std/hal as hal;
 
-fn blinkLed(pin: int_64, times: int_64) {
-    var led = hal.createPin(pin);
-    led.mode(hal.OUTPUT);
+seq blinkLed(pin: int_64, times: int_64) {
+    dyn led = hal.createPin(pin);    led.mode(hal.OUTPUT);
     
     for (i = 0; i < times; i = i + 1) {
         unsafe {
@@ -76,33 +73,32 @@ blinkLed(13, 5);
 ### Example: Memory Buffer
 
 ```sfpp
-fn allocateBuffer(size: int_64) -> ptr {
+seq allocateBuffer(size: int_64) -> ptr {
     unsafe {
         return sys_memory_alloc(size);
     }
 }
 
-fn writeBuffer(ptr: ptr, offset: int_64, value: int_64) {
+seq writeBuffer(ptr: ptr, offset: int_64, value: int_64) {
     unsafe {
         sys_memory_write(ptr, offset, value);  // Note: sys_memory_write takes (addr, val)
     }
 }
 
-fn readBuffer(ptr: ptr, offset: int_64) -> int_64 {
+seq readBuffer(ptr: ptr, offset: int_64) -> int_64 {
     unsafe {
         return sys_memory_read(ptr + offset);
     }
 }
 
-fn freeBuffer(ptr: ptr) {
+seq freeBuffer(ptr: ptr) {
     unsafe {
         sys_memory_free(ptr);
     }
 }
 
-var buf = allocateBuffer(256);
-writeBuffer(buf, 0, 42);
-var val = readBuffer(buf, 0);  // 42
+dyn buf = allocateBuffer(256);writeBuffer(buf, 0, 42);
+dyn val = readBuffer(buf, 0);// 42
 freeBuffer(buf);
 ```
 
@@ -128,16 +124,14 @@ freeBuffer(buf);
 
 ```sfpp
 // Address-of (creates internal pointer)
-var x = 42;
-var px = &x;  // px is ptr to x
+int x = 42;dyn px = &x;// px is ptr to x
 
 // Dereference (reads internal pointer target)
-var y = *px;  // y = 42
+dyn y = *px;// y = 42
 
 // Raw pointer arithmetic (unsafe)
 unsafe {
-    var raw = sys_memory_alloc(100);
-    var p = raw + 8;  // pointer arithmetic on rawPtr
+    dyn raw = sys_memory_alloc(100);    dyn p = raw + 8;// pointer arithmetic on rawPtr
     sys_memory_write(p, 123);
 }
 ```
@@ -168,15 +162,12 @@ import std/ffi as ffi;
 
 ```sfpp
 // Load library
-var libc = ffi.load("libc.so.6");        // Linux
-var libm = ffi.load("libm.so.6");        // Math library
-var custom = ffi.load("./mylib.so");     // Relative path
+dyn libc = ffi.load("libc.so.6");// Linux
+dyn libm = ffi.load("libm.so.6");// Math library
+dyn custom = ffi.load("./mylib.so");// Relative path
 
 // Get symbol (function pointer)
-var strlen = libc.sym("strlen");
-var sin = libm.sym("sin");
-var myFunc = custom.sym("my_function");
-
+dyn strlen = libc.sym("strlen");dyn sin = libm.sym("sin");dyn myFunc = custom.sym("my_function");
 // Close library
 libc.close();
 ```
@@ -187,30 +178,26 @@ libc.close();
 
 ```sfpp
 // Returns int_64
-var len = ffi.callInt(strlen, ["Hello"]);
-
+dyn len = ffi.callInt(strlen, ["Hello"]);
 // Returns float_64
-var result = ffi.callFloat(sin, [1.57]);
-
+dyn result = ffi.callFloat(sin, [1.57]);
 // Returns void
 ffi.callVoid(puts, ["Hello, FFI!"]);
 
 // Returns string (const char*)
-var cstr = ffi.callStr(ctime, [&timestamp]);
-
+dyn cstr = ffi.callStr(ctime, [&timestamp]);
 // Returns raw pointer
-var ptr = ffi.callRaw(malloc, [1024]);
-```
+dyn ptr = ffi.callRaw(malloc, [1024]);```
 
 #### Low-Level Call
 
 ```sfpp
 // Full control over return type
-var result = ffi.call(funcPtr, argsList, "int");      // int_64
-var result = ffi.call(funcPtr, argsList, "float");    // float_64
-var result = ffi.call(funcPtr, argsList, "void");     // null
-var result = ffi.call(funcPtr, argsList, "ptr");      // ptr
-var result = ffi.call(funcPtr, argsList, "str");      // str
+dyn result = ffi.call(funcPtr, argsList, "int");// int_64
+dyn result = ffi.call(funcPtr, argsList, "float");// float_64
+dyn result = ffi.call(funcPtr, argsList, "void");// null
+dyn result = ffi.call(funcPtr, argsList, "ptr");// ptr
+dyn result = ffi.call(funcPtr, argsList, "str");// str
 ```
 
 ### Argument Conversion
@@ -235,18 +222,16 @@ Arguments in the `argsList` are automatically converted:
 
 ```sfpp
 // Allocate via libc
-var malloc = libc.sym("malloc");
-var free = libc.sym("free");
-
-var ptr = ffi.callRaw(malloc, [256]);  // void* malloc(size_t)
+dyn malloc = libc.sym("malloc");dyn free = libc.sym("free");
+dyn ptr = ffi.callRaw(malloc, [256]);// void* malloc(size_t)
 
 // Read/write memory
-var val = ffi.memRead(ptr, 0);         // Read int64 at offset
+dyn val = ffi.memRead(ptr, 0);// Read int64 at offset
 ffi.memWrite(ptr, 8, 42);              // Write int64 at offset
 
 // String operations
-var cstr = ffi.callStr(strdup, ["Hello"]);  // Get C string
-var rustStr = ffi.strRead(cstr);             // Read as Sulfur++ string
+dyn cstr = ffi.callStr(strdup, ["Hello"]);// Get C string
+dyn rustStr = ffi.strRead(cstr);// Read as Sulfur++ string
 ffi.strWrite(ptr, 0, "New content");         // Write string to C memory
 
 // Free
@@ -272,36 +257,24 @@ ffi.sizeof("bool")     // 1
 import std/ffi as ffi;
 import std/io as io;
 
-fn httpGet(url: str) -> str {
-    var curl = ffi.load("libcurl.so.4");
-    
-    var curl_easy_init = curl.sym("curl_easy_init");
-    var curl_easy_setopt = curl.sym("curl_easy_setopt");
-    var curl_easy_perform = curl.sym("curl_easy_perform");
-    var curl_easy_cleanup = curl.sym("curl_easy_cleanup");
-    
+seq httpGet(url: str) -> str {
+    dyn curl = ffi.load("libcurl.so.4");    
+    dyn curl_easy_init = curl.sym("curl_easy_init");    dyn curl_easy_setopt = curl.sym("curl_easy_setopt");    dyn curl_easy_perform = curl.sym("curl_easy_perform");    dyn curl_easy_cleanup = curl.sym("curl_easy_cleanup");    
     // Constants (from curl.h)
-    let CURLOPT_URL = 10002;
-    let CURLOPT_WRITEFUNCTION = 20011;
-    let CURLOPT_WRITEDATA = 10001;
-    
-    var handle = ffi.callRaw(curl_easy_init, []);
-    
+    int CURLOPT_URL = 10002;    int CURLOPT_WRITEFUNCTION = 20011;    int CURLOPT_WRITEDATA = 10001;    
+    dyn handle = ffi.callRaw(curl_easy_init, []);    
     // Set URL
     ffi.callInt(curl_easy_setopt, [handle, CURLOPT_URL, url], "int");
     
     // Buffer for response
-    var buffer = ffi.callRaw(ffi.load("libc.so.6").sym("malloc"), [4096]);
-    
+    dyn buffer = ffi.callRaw(ffi.load("libc.so.6").sym("malloc"), [4096]);    
     // Write callback (simplified - real impl needs proper callback)
     // ... callback setup ...
     
     // Perform
-    var result = ffi.callInt(curl_easy_perform, [handle], "int");
-    
+    dyn result = ffi.callInt(curl_easy_perform, [handle], "int");    
     // Read response
-    var response = ffi.strRead(buffer);
-    
+    dyn response = ffi.strRead(buffer);    
     // Cleanup
     ffi.callVoid(curl_easy_cleanup, [handle]);
     curl.close();
@@ -309,8 +282,8 @@ fn httpGet(url: str) -> str {
     return response;
 }
 
-var html = httpGet("https://example.com");
-io.Terminal.Out << html << "\n";
+dyn html = httpGet("https://example.com");
+Terminal.Out(html);
 ```
 
 ---
@@ -350,19 +323,16 @@ io.Terminal.Out << html << "\n";
 
 ```sfpp
 // GOOD: Validate and handle errors
-var handle = ffi_dlopen("libfoo.so");
-if (handle == null) {
+dyn handle = ffi_dlopen("libfoo.so");if (handle == null) {
     throw "Failed to load libfoo: " + ffi_dlerror();
 }
 
-var fn = ffi_dlsym(handle, "foo_func");
-if (fn == null) {
+dyn fn = ffi_dlsym(handle, "foo_func");if (fn == null) {
     throw "Symbol not found";
 }
 
 // BAD: No validation
-var fn = ffi_dlsym(ffi_dlopen("libfoo.so"), "foo_func");
-ffi.call(fn, [], "int");  // CRASH if any step failed
+dyn fn = ffi_dlsym(ffi_dlopen("libfoo.so"), "foo_func");ffi.call(fn, [], "int");  // CRASH if any step failed
 ```
 
 ---
@@ -421,12 +391,10 @@ ffi.call(fn, [], "int");  // CRASH if any step failed
 
 ```sfpp
 // Print function pointer
-var fn = libc.sym("strlen");
-print("fn ptr: ", fn);  // Shows <ptr> but rawPtr is accessible
+dyn fn = libc.sym("strlen");print("fn ptr: ", fn);  // Shows <ptr> but rawPtr is accessible
 
 // Check dlerror manually
-var handle = ffi_dlopen("nonexistent.so");
-if (handle.isNull()) {
+dyn handle = ffi_dlopen("nonexistent.so");if (handle.isNull()) {
     // dlerror not directly exposed, but ffi_dlopen throws on failure
 }
 ```

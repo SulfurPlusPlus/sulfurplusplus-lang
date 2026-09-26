@@ -19,7 +19,7 @@
 ## 42. Keywords
 Official core keywords:
 ```text
-let       var       const     fn        return    if        else      
+dyn       seq       const         return    if        else    
 for       while     break     continue  match     case      class     
 struct    enum      interface trait     import    from      as        
 export    public    private   protected static    async     await     
@@ -38,14 +38,14 @@ null
 
 ## 44. Function Grammar
 ```sfpp
-fn add(a: Int, b: Int) -> Int {
+seq add(a: Int, b: Int) -> Int {
     return a + b
 }
 
-fn greet(name: String = "User") {
+seq greet(name: String = "User") {
 }
 
-fn sum(...numbers: Int) {
+seq sum(...numbers: Int) {
 }
 ```
 
@@ -54,7 +54,7 @@ fn sum(...numbers: Int) {
 ## 45. Expression Grammar
 * Literals, identifiers, function calls, binary/unary expressions, assignments, conditional expressions, collection literals, lambda expressions.
 ```sfpp
-let result = (10 + 20) * 2
+dyn result = (10 + 20) * 2
 ```
 
 ---
@@ -81,7 +81,7 @@ if condition {
     statement
 }
 
-fn main() {
+seq main() {
     statement
 }
 
@@ -94,10 +94,10 @@ class User {
 
 ## 48. Collection Syntax
 ```sfpp
-let numbers = [1, 2, 3, 4]
-let user = { "name": "Lutfi", "age": 20 }
-let point = (10, 20)
-let values = {1, 2, 3}
+dyn numbers = [1, 2, 3, 4]
+dyn user = { "name": "Lutfi", "age": 20 }
+dyn point = (10, 20)
+dyn values = {1, 2, 3}
 ```
 
 ---
@@ -175,7 +175,7 @@ import math
 from math import sqrt
 import mathematics as math
 
-export fn calculate() {
+export seq calculate() {
 }
 ```
 
@@ -187,12 +187,12 @@ class User {
     name: String
     age: Int
 
-    fn init(name: String, age: Int) {
+    seq init(name: String, age: Int) {
         self.name = name
         self.age = age
     }
 
-    fn greet() {
+    seq greet() {
         print(self.name)
     }
 }
@@ -206,11 +206,11 @@ class Admin extends User {
 }
 
 interface Printable {
-    fn print()
+    seq print()
 }
 
 class User implements Printable {
-    fn print() {
+    seq print() {
     }
 }
 ```
@@ -235,19 +235,19 @@ enum Status {
 
 ## 57. Generics
 ```sfpp
-fn identity<T>(value: T) -> T {
+seq identity<T>(value: T) -> T {
     return value
 }
 
-let users: List<User>
+List<User> users
 ```
 
 ---
 
 ## 58. Async/Await
 ```sfpp
-async fn fetch_data() -> Data {
-    let data = await fetch()
+async seq fetch_data() -> Data {
+    dyn data = await fetch()
     return data
 }
 ```
@@ -256,15 +256,15 @@ async fn fetch_data() -> Data {
 
 ## 59. Lambda Expressions
 ```sfpp
-let add = fn(a, b) => a + b
-let square = (x) => x * x
+dyn add = seq(a, b) => a + b
+dyn square = (x) => x * x
 ```
 
 ---
 
 ## 60. Generators & Yield
 ```sfpp
-fn numbers() {
+seq numbers() {
     yield 1
     yield 2
     yield 3
@@ -276,11 +276,11 @@ fn numbers() {
 ## 61. Decorators / Attributes
 ```sfpp
 @deprecated
-fn old_function() {
+seq old_function() {
 }
 
 @test
-fn test_add() {
+seq test_add() {
 }
 ```
 
@@ -288,13 +288,13 @@ fn test_add() {
 
 ## 62. Visibility Modifiers
 ```sfpp
-public fn greet() {
+public seq greet() {
 }
 
-private fn calculate() {
+private seq calculate() {
 }
 
-protected fn internal() {
+protected seq internal() {
 }
 ```
 
@@ -316,7 +316,7 @@ protected fn internal() {
 ## 64. Main Entry Point
 Official entry point:
 ```sfpp
-fn main() {
+seq main() {
     print("Hello, Sulfur++")
 }
 ```

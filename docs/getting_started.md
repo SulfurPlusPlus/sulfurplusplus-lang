@@ -17,7 +17,7 @@ cmake .. && cmake --build . --config Release
 Create `hello.sfpp`:
 ```sfpp
 import std/io as io;
-io.Terminal.Out << "Hello, Sulfur++!" << "\n";
+io.Terminal.Out("Hello, Sulfur++!");
 ```
 Run it:
 ```bash

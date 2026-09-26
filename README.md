@@ -40,7 +40,7 @@ Sulfur++ supports the following core types natively:
 * `list`: Dynamic array (can be nested to form matrices).
 * `dict`: Hash map/dictionary with string keys.
 * `set`: Unique unordered collection.
-* `fn`: Function, closure, or lambda reference.
+* `seq`: Function, closure, or lambda reference.
 * `class` / `struct`: Custom object and data structure definitions.
 * `ptr`: Raw memory pointer (for use in `unsafe` blocks).
 
@@ -84,10 +84,13 @@ On Windows, use the provided helper:
 | `std/path` | Filesystem Path Utilities | `join`, `basename`, `dirname`, `ext`, `exists`, `isAbsolute` |
 | `std/http` | HTTP Client | `Client.get()`, `Client.post()`, `Client.put()`, `Client.delete()` |
 | `std/json` | JSON Serializer & Parser | `parse`, `stringify`, `pretty` |
-| `std/math` | Math & Complex Numbers | `complex`, `real`, `imag`, `sqrt`, `sin`, `cos`, `log`, `pow` |
+| `std/math` | Math & Complex Numbers | `complex`, `real`, `imag`, `sqrt`, `sin`, `cos`, `log`, `pow`, `map`, `clamp`, `lerp`, `degrees`, `radians` |
 | `std/matrix` | Linear Algebra Engine | `m_Eye`, `m_Mul`, `m_Det`, `m_Inv`, `m_Transpose` |
 | `std/sys` | OS & Environment Info | `sys_exec`, `sys_platform`, `sys_arch`, `sys_env` |
-| `std/time` | High-Resolution Timing | `sleep`, `now`, `clock` |
+| `std/time` | High-Resolution Timing | `sleep`, `sleepMs`, `now`, `clock`, `Stopwatch` |
+| `std/hal` | Hardware Abstraction Layer (IoT) | `GPIO`, `PinMode`, `State`, `I2C`, `SPI`, `UART`, `PWM` |
+| `std/task` | Lightweight Cooperative Scheduler | `after`, `every`, `loop`, `clear` |
+| `std/bit` | Bitwise / Register Toolkit | `and`, `or`, `xor`, `not`, `shiftLeft`, `shiftRight`, `mask`, `setBit`, `clearBit`, `testBit` |
 
 ---
 

@@ -1,17 +1,22 @@
 export this as std/science;
+import std/ffi;
+
+seq _b(name) {
+    return ffi.builtin(name);
+}
 
 // Physical Constants
-expose "SC_C" as C;        // Speed of light (m/s)
-expose "SC_G" as G;        // Gravitational constant (m^3/kg/s^2)
-expose "SC_H" as H;        // Planck constant (J*s)
-expose "SC_K" as K;        // Boltzmann constant (J/K)
-expose "SC_NA" as NA;      // Avogadro number (1/mol)
-expose "SC_R" as R;        // Gas constant (J/mol/K)
+dyn C = _b("SC_C");        // Speed of light (m/s)
+dyn G = _b("SC_G");        // Gravitational constant (m^3/kg/s^2)
+dyn H = _b("SC_H");        // Planck constant (J*s)
+dyn K = _b("SC_K");        // Boltzmann constant (J/K)
+dyn NA = _b("SC_NA");      // Avogadro number (1/mol)
+dyn R = _b("SC_R");        // Gas constant (J/mol/K)
 
 // Convenience aliases
-let speedOfLight = C;
-let planckConstant = H;
-let gravitationalConstant = G;
-let boltzmannConstant = K;
-let avogadroNumber = NA;
-let gasConstant = R;
+dyn speedOfLight = C;
+dyn planckConstant = H;
+dyn gravitationalConstant = G;
+dyn boltzmannConstant = K;
+dyn avogadroNumber = NA;
+dyn gasConstant = R;

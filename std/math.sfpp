@@ -1,55 +1,93 @@
 export this as std/math;
+import std/ffi;
 
-expose "PI" as PI;
-expose "E" as E;
-expose "TAU" as TAU;
-expose "PHI" as PHI;
-expose "INF" as INF;
-expose "NEG_INF" as NEG_INF;
-expose "NAN" as NAN;
+seq _b(name) {
+    return ffi.builtin(name);
+}
+
+dyn PI = _b("PI");
+dyn E = _b("E");
+dyn TAU = _b("TAU");
+dyn PHI = _b("PHI");
+dyn INF = _b("INF");
+dyn NEG_INF = _b("NEG_INF");
+dyn NAN = _b("NAN");
 
 // Complex numbers support
-expose "complex" as complex;
-expose "real" as real;
-expose "imag" as imag;
-expose "abs" as abs;
-expose "sqrt" as sqrt;
-expose "pow" as pow;
-expose "floor" as floor;
-expose "ceil" as ceil;
-expose "round" as round;
-expose "max" as max;
-expose "min" as min;
-expose "sin" as sin;
-expose "cos" as cos;
-expose "tan" as tan;
-expose "log" as log;
-expose "log2" as log2;
-expose "log10" as log10;
+dyn complex = _b("complex");
+dyn real = _b("real");
+dyn imag = _b("imag");
+dyn abs = _b("abs");
+dyn sqrt = _b("sqrt");
+dyn pow = _b("pow");
+dyn floor = _b("floor");
+dyn ceil = _b("ceil");
+dyn round = _b("round");
+dyn max = _b("max");
+dyn min = _b("min");
+dyn sin = _b("sin");
+dyn cos = _b("cos");
+dyn tan = _b("tan");
+dyn log = _b("log");
+dyn log2 = _b("log2");
+dyn log10 = _b("log10");
 
-expose "asin" as asin;
-expose "acos" as acos;
-expose "atan" as atan;
-expose "atan2" as atan2;
+dyn asin = _b("asin");
+dyn acos = _b("acos");
+dyn atan = _b("atan");
+dyn atan2 = _b("atan2");
 
-expose "sinh" as sinh;
-expose "cosh" as cosh;
-expose "tanh" as tanh;
-expose "asinh" as asinh;
-expose "acosh" as acosh;
-expose "atanh" as atanh;
+dyn sinh = _b("sinh");
+dyn cosh = _b("cosh");
+dyn tanh = _b("tanh");
+dyn asinh = _b("asinh");
+dyn acosh = _b("acosh");
+dyn atanh = _b("atanh");
 
-expose "exp" as exp;
-expose "cbrt" as cbrt;
-expose "hypot" as hypot;
+dyn exp = _b("exp");
+dyn cbrt = _b("cbrt");
+dyn hypot = _b("hypot");
 
-expose "erf" as erf;
-expose "erfc" as erfc;
-expose "tgamma" as tgamma;
-expose "lgamma" as lgamma;
+dyn erf = _b("erf");
+dyn erfc = _b("erfc");
+dyn tgamma = _b("tgamma");
+dyn lgamma = _b("lgamma");
 
-expose "complex" as complex;
-expose "real" as real;
-expose "imag" as imag;
-expose "conj" as conj;
-expose "arg" as arg;
+// Complex numbers support (additional functions)
+dyn conj = _b("conj");
+dyn arg = _b("arg");
+
+// --- Fast math helpers (useful for sensor data processing) ---
+// Re-map a number from one range to another (Arduino-style map()).
+seq map(value, inMin, inMax, outMin, outMax) {
+    if (inMax == inMin) {
+        return outMin;
+    }
+    return outMin + (value - inMin) * (outMax - inMin) / (inMax - inMin);
+}
+
+seq clamp(value, lo, hi) {
+    if (value < lo) {
+        return lo;
+    }
+    if (value > hi) {
+        return hi;
+    }
+    return value;
+}
+
+seq constrain(value, lo, hi) {
+    return clamp(value, lo, hi);
+}
+
+seq lerp(a, b, t) {
+    return a + (b - a) * t;
+}
+
+seq degrees(radians) {
+    return radians * 180.0 / 3.141592653589793;
+}
+
+seq radians(degrees) {
+    return degrees * 3.141592653589793 / 180.0;
+}

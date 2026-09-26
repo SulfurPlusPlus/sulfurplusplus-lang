@@ -1,0 +1,33 @@
+import std/io as io;
+
+// Error biasa - bisa ditangkap
+seq divide(a, b) {
+    if (b == 0) {
+        throw "Pembagian dengan nol tidak diperbolehkan";
+    }
+    return a / b;
+}
+
+seq main() {
+    io.Terminal.Out << "=== Contoh Error vs Fatal Error ===" << io.Terminal.EOL;
+
+    // --- Error biasa ---
+    io.Terminal.Out << "--- Error Biasa (Managed) ---" << io.Terminal.EOL;
+    try {
+        dyn result = divide(10, 0);
+        io.Terminal.Out << "Hasil: " << result << io.Terminal.EOL;
+    } catch (e) {
+        io.Terminal.Out << "Terjadi error (tertangkap): " << e.message << io.Terminal.EOL;
+        io.Terminal.Out << "Kode: " << e.code << io.Terminal.EOL;
+    }
+    io.Terminal.Out << "Program tetap berjalan setelah error biasa." << io.Terminal.EOL;
+
+    // --- Fatal Error ---
+    // Fatal Error terjadi secara internal, tidak bisa ditangkap.
+    // Contoh: memory corruption, internal VM crash.
+    // Di sini kita tunjukkan bahwa program langsung berhenti tanpa finally/catch jalan.
+    io.Terminal.Out << "--- Fatal Error (Unrecoverable) ---" << io.Terminal.EOL;
+    io.Terminal.Out << "Program akan berhenti total setelah FE." << io.Terminal.EOL;
+}
+
+main();

@@ -18,7 +18,7 @@ Indentation, comments, statements, expressions, identifiers, keywords, and liter
 // Single-line comment
 /* Multi-line comment */
 
-fn main() {
+seq main() {
     print("Hello, Sulfur++");
 }
 ```
@@ -27,31 +27,20 @@ fn main() {
 Variable declarations, assignment, multiple assignments, constants, type annotations, and destructuring.
 ```sfpp
 variable name: String = "Sulfur";
-let age: Int = 20;
-var counter: Int = 0;
-const MAX_LIMIT: Int = 1000;
+Int age = 20;Int counter = 0;const MAX_LIMIT: Int = 1000;
 
-let (a, b) = (1, 2);
+dyn (a, b) = (1, 2);
 ```
 
 ## 3. Data Types
 Primitives, collections, enums, structs, objects, null, and byte arrays.
 ```sfpp
-let i: Int = 42;
-let f: Float = 3.14;
-let b: Bool = true;
-let s: String = "Text";
-let n: Null = null;
-```
+Int i = 42;Float f = 3.14;Bool b = true;String s = "Text";Null n = null;```
 
 ## 4. Operators
 Arithmetic, assignment, comparison, logical, bitwise, inc/dec, membership, identity, range, null-coalescing, ternary.
 ```sfpp
-let sum = a + b;
-let isValid = (age >= 18) && (status == true);
-let val = name ?? "Default";
-let result = isAdult ? "Yes" : "No";
-```
+dyn sum = a + b;dyn isValid = (age >= 18) && (status == true);dyn val = name ?? "Default";dyn result = isAdult ? "Yes" : "No";```
 
 ## 5. Control Flow
 `if`, `else if`, `else`, `match`, `case`, conditional expressions.
@@ -80,11 +69,11 @@ while count < 10 {
 ## 7. Functions
 Declarations, parameters, arguments, returns, default params, named args, variadic, lambdas, recursion, generic functions.
 ```sfpp
-fn add(a: Int, b: Int) -> Int {
+seq add(a: Int, b: Int) -> Int {
     return a + b;
 }
 
-fn greet(name: String = "World") {
+seq greet(name: String = "World") {
     print("Hello " + name);
 }
 ```
@@ -92,16 +81,12 @@ fn greet(name: String = "World") {
 ## 8. Comprehensions
 List, set, map comprehensions, generator expressions.
 ```sfpp
-let squares = [x * x for x in items];
-let evens = {x for x in items if x % 2 == 0};
-```
+list squares = [x * x for x in items];dict evens = {x for x in items if x % 2 == 0};```
 
 ## 9. Strings
 Literals, multiline, raw strings, interpolation, formatting, string operations.
 ```sfpp
-let text = "Hello ${name}";
-let rawPath = r"C:\Sulfur\bin";
-let multi = """
+str text = "Hello ${name}";dyn rawPath = r"C:\Sulfur\bin";let multi = """
 Line 1
 Line 2
 """;
@@ -110,17 +95,13 @@ Line 2
 ## 10. Collections
 Array, list, tuple, set, map, stack, queue, iterators, generators.
 ```sfpp
-let listData: List<Int> = [1, 2, 3];
-let mapData: Map<String, Int> = {"math": 90};
-let setData: Set<String> = {"A", "B"};
-```
+List<Int> listData = [1, 2, 3];Map<String, Int> mapData = {"math": 90};Set<String> setData = {"A", "B"};```
 
 ## 11. Error & Exception Handling
 `try`, `catch`, `finally`, `throw`, `raise`, custom exceptions, assertions, error types.
 ```sfpp
 try {
-    let file = open("data.txt");
-} catch error {
+    dyn file = open("data.txt");} catch error {
     print(error);
 } finally {
     close();
@@ -145,7 +126,7 @@ class User {
         self.name = name;
     }
 
-    fn greet() {
+    seq greet() {
         print("Hello " + self.name);
     }
 }
@@ -159,13 +140,12 @@ struct Point {
     y: Float;
 }
 
-let p = Point { x: 10.0, y: 20.0 };
-```
+dyn p = Point { x: 10.0, y: 20.0 };```
 
 ## 15. Generics
 Generic types, generic functions, type parameters, constraints, generic collections.
 ```sfpp
-fn identity<T>(value: T) -> T {
+seq identity<T>(value: T) -> T {
     return value;
 }
 ```
@@ -174,15 +154,14 @@ fn identity<T>(value: T) -> T {
 Static typing, dynamic typing, type inference, type aliases, union types, optional types.
 ```sfpp
 type UserId = Int;
-let name: String? = null;
+String name = null;
 ```
 
 ## 17. Scope
 Global, local, function, block, module scope, closures, `global`, `nonlocal`.
 ```sfpp
-fn outer() -> fn {
-    let x = 10;
-    return || { return x + 1; };
+seq outer() -> seq {
+    int x = 10;    return || { return x + 1; };
 }
 ```
 
@@ -190,7 +169,7 @@ fn outer() -> fn {
 Function decorators, class decorators, attribute annotations, metadata.
 ```sfpp
 @inline
-fn fastAdd(a: Int, b: Int) -> Int {
+seq fastAdd(a: Int, b: Int) -> Int {
     return a + b;
 }
 ```
@@ -199,14 +178,13 @@ fn fastAdd(a: Int, b: Int) -> Int {
 `with`, resource management, context managers, automatic cleanup.
 ```sfpp
 with open("data.txt") as f {
-    let content = f.read();
-}
+    dyn content = f.read();}
 ```
 
 ## 20. Iterators & Generators
 Iterator, generator, `yield`, `yield from`, lazy evaluation.
 ```sfpp
-fn generator() {
+seq generator() {
     yield 1;
     yield 2;
 }
@@ -215,9 +193,8 @@ fn generator() {
 ## 21. Async Programming
 `async`, `await`, async functions, async iterators, async generators, tasks, futures.
 ```sfpp
-async fn fetchData(url: String) -> String {
-    let res = await http.get(url);
-    return res;
+async seq fetchData(url: String) -> String {
+    dyn res = await http.get(url);    return res;
 }
 ```
 
@@ -232,8 +209,7 @@ spawn {
 ## 23. File & I/O
 File open, read, write, append, binary I/O, stdin, stdout, stderr.
 ```sfpp
-let content = io.readFile("config.json");
-io.stdout.write("Done\n");
+dyn content = io.readFile("config.json");io.stdout.write("Done\n");
 ```
 
 ## 24. Pattern Matching
@@ -249,23 +225,20 @@ match val {
 ## 25. Functional Programming
 Lambda, map, filter, reduce, fold, zip, enumerate, higher-order functions.
 ```sfpp
-let evens = filter(|x| x % 2 == 0, items);
-```
+dyn evens = filter(|x| x % 2 == 0, items);```
 
 ## 26. Memory Management
 References, ownership, borrowing, garbage collection, smart pointers, manual memory management (`unsafe`).
 ```sfpp
 unsafe {
-    let p = alloc<Int>();
-    free(p);
+    dyn p = alloc<Int>();    free(p);
 }
 ```
 
 ## 27. Metaprogramming
 Reflection, introspection, dynamic attributes, macros, code generation, runtime execution.
 ```sfpp
-let hasField = hasattr(obj, "name");
-```
+dyn hasField = hasattr(obj, "name");```
 
 ## 28. Attributes & Properties
 Object attributes, static attributes, computed properties, getters, setters, visibility modifiers (`pub`, `private`).
@@ -294,14 +267,13 @@ version = "1.0.0"
 ## 31. CLI
 Command-line arguments, environment variables, exit codes, CLI parser, subcommands.
 ```sfpp
-let args = sys.args();
-```
+dyn args = sys.args();```
 
 ## 32. Testing
 Unit testing, integration testing, assertions, test fixtures, mocking, benchmarking.
 ```sfpp
 @test
-fn testAdd() {
+seq testAdd() {
     assert(add(2, 3) == 5);
 }
 ```
@@ -310,7 +282,7 @@ fn testAdd() {
 Docstrings, API documentation, type documentation.
 ```sfpp
 /// Computes the sum of two integers.
-fn add(a: Int, b: Int) -> Int { return a + b; }
+seq add(a: Int, b: Int) -> Int { return a + b; }
 ```
 
 ## 34. Compiler / Interpreter Features
@@ -345,7 +317,7 @@ unsafe {
 C/C++ FFI, Rust FFI, Python interop, WebAssembly, native libraries.
 ```sfpp
 extern "C" {
-    fn printf(fmt: String, ...) -> Int;
+    seq printf(fmt: String, ...) -> Int;
 }
 ```
 

@@ -1,0 +1,81 @@
+// std/ctype.sfpp
+// Character classification via C standard library (ctype.h) through FFI.
+// Pure Sulfur++ wrappers — no `expose` of native builtins.
+
+export this as std/ctype;
+import std/ffi as ffi;
+import std/libc;
+import std/builtin as builtin;
+
+dyn _ctype = libc._libc;// reuse the already-loaded C library handle
+
+// --- Classification ---
+
+// isalpha: check if character is alphabetic.
+seq isalpha(c) {
+    return ffi.callInt(_ctype.sym("isalpha"), [builtin.ord(c)]) != 0;
+}
+
+// isdigit: check if character is a decimal digit.
+seq isdigit(c) {
+    return ffi.callInt(_ctype.sym("isdigit"), [builtin.ord(c)]) != 0;
+}
+
+// isalnum: check if character is alphanumeric.
+seq isalnum(c) {
+    return ffi.callInt(_ctype.sym("isalnum"), [builtin.ord(c)]) != 0;
+}
+
+// isspace: check if character is whitespace.
+seq isspace(c) {
+    return ffi.callInt(_ctype.sym("isspace"), [builtin.ord(c)]) != 0;
+}
+
+// isupper: check if character is uppercase.
+seq isupper(c) {
+    return ffi.callInt(_ctype.sym("isupper"), [builtin.ord(c)]) != 0;
+}
+
+// islower: check if character is lowercase.
+seq islower(c) {
+    return ffi.callInt(_ctype.sym("islower"), [builtin.ord(c)]) != 0;
+}
+
+// ishex: check if character is a hexadecimal digit.
+seq ishex(c) {
+    return ffi.callInt(_ctype.sym("isxdigit"), [builtin.ord(c)]) != 0;
+}
+
+// --- Conversion ---
+
+// toupper: convert character to uppercase.
+seq toUpper(c) {
+    return builtin.chr(ffi.callInt(_ctype.sym("toupper"), [builtin.ord(c)]));
+}
+
+// toLower: convert character to lowercase.
+seq toLower(c) {
+    return builtin.chr(ffi.callInt(_ctype.sym("tolower"), [builtin.ord(c)]));
+}
+
+// --- String-level helpers ---
+
+// Returns true if all characters in `s` are digits.
+seq isAllDigits(s) {
+    dyn i = 0;
+    while (i < s.length()) {
+        if (!isdigit(s[i])) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+// Returns true if all characters in `s` are whitespace.
+seq isAllWhitespace(s) {
+    dyn i = 0;
+    while (i < s.length()) {
+        if (!isspace(s[i])) { return false; }
+        i = i + 1;
+    }
+    return true;
+}

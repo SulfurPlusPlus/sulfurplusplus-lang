@@ -1,0 +1,15 @@
+// Test: Document that OLD print syntax still works
+// The << stream operator is still functional (not deprecated)
+
+import std/io as io;
+
+// OLD SYNTAX - Currently WORKS (not deprecated)
+// This test verifies backward compatibility
+
+io.Terminal.Out << "Old syntax still works!" << io.Terminal.EOL;
+io.Terminal.Out << "The << operator is still supported." << io.Terminal.EOL;
+io.Terminal.Out << "Chaining works: " << "hello " << "world" << io.Terminal.EOL;
+io.Terminal.Out << "Numbers work: " << 42 << " + " << 58 << " = " << 100 << io.Terminal.EOL;
+
+// Verify it produces output (if we get here, it worked)
+// Exit code 0 = success

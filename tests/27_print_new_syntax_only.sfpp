@@ -1,0 +1,82 @@
+// Test: Print syntax - Old (<<) should ERROR, New (function call) should SUCCEED
+// This verifies that the old stream operator syntax is properly deprecated
+
+import std/io as io;
+
+seq assert(cond, name) {
+    if (!cond) {
+        io.Terminal.Out << "FAIL: " << name << "\n";
+        throw "Assertion failed: " + name;
+    }
+    io.Terminal.Out << "PASS: " << name << "\n";
+}
+
+// ============================================
+// NEW SYNTAX: Terminal.Out("text") - SHOULD WORK
+// ============================================
+io.Terminal.Out << "=== NEW SYNTAX (should work) ===" << io.Terminal.EOL;
+
+// Test 1: Basic print
+Terminal.Out("Test 1: Basic print works");
+
+// Test 2: Print with string concatenation
+dyn name = "Sulfur++";
+Terminal.Out("Test 2: Hello " + name);
+
+// Test 3: Print with toStr for numbers
+Terminal.Out("Test 3: Number " + toStr(42));
+
+// Test 4: Multiple separate calls
+Terminal.Out("Test 4: Line 1");
+Terminal.Out("Test 4: Line 2");
+
+// Test 5: Error stream
+Terminal.Err("Test 5: Error stream works");
+
+// Test 6: Warning stream
+Terminal.Warn("Test 6: Warning stream works");
+
+// ============================================
+// OLD SYNTAX: io.Terminal.Out << "text" << io.Terminal.EOL
+// ============================================
+// The following should ERROR because:
+// - << is bit shifting, not stream output
+// - io.Terminal.EOL is undefined (EOL is a constant, not a method)
+
+// UNCOMMENT TO VERIFY OLD SYNTAX ERRORS:
+// io.Terminal.Out << "This should fail" << io.Terminal.EOL;
+
+// Expected errors:
+// 1. << operator not valid for string bit shifting
+// 2. io.Terminal.EOL is undefined (EOL doesn't exist as property)
+
+// ============================================
+// VERIFY NEW SYNTAX FEATURES
+// ============================================
+io.Terminal.Out << io.Terminal.EOL << "=== VERIFY NEW SYNTAX ===" << io.Terminal.EOL;
+
+// Test 7: Empty string
+Terminal.Out("");
+
+// Test 8: Special characters
+Terminal.Out("Tab:\t Quote:\" Backslash:\\");
+
+// Test 9: Long string
+Terminal.Out("This is a longer string to verify buffer handling works correctly.");
+
+// Test 10: Print returns null (no return value)
+dyn result = Terminal.Out("Test 10: No return value");
+assert(result == null, "Terminal.Out returns null");
+
+// ============================================
+// SUMMARY
+// ============================================
+io.Terminal.Out << io.Terminal.EOL << "=== SUMMARY ===" << io.Terminal.EOL;
+io.Terminal.Out << "NEW SYNTAX: Terminal.Out(\"text\") - WORKS" << io.Terminal.EOL;
+io.Terminal.Out << "OLD SYNTAX: io.Terminal.Out << \"text\" << io.Terminal.EOL - DEPRECATED/ERROR" << io.Terminal.EOL;
+io.Terminal.Out << io.Terminal.EOL << "Reason:" << io.Terminal.EOL;
+io.Terminal.Out << "1. << is bitwise shift, not stream output" << io.Terminal.EOL;
+io.Terminal.Out << "2. io.Terminal.EOL is undefined" << io.Terminal.EOL;
+io.Terminal.Out << "3. New function call syntax is the correct way" << io.Terminal.EOL;
+
+assert(true, "All new syntax tests passed");

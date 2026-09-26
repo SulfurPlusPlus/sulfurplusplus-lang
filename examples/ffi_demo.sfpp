@@ -1,0 +1,82 @@
+import std/ffi as ffi;
+import std/io as io;
+
+seq main() {
+    io.Terminal.Out << "=== FFI Examples ===" << io.Terminal.EOL;
+    
+    // 1. Load library
+    dyn lib = ffi.load("libc.so.6");
+    io.Terminal.Out << "Loaded libc" << io.Terminal.EOL;
+    
+    // 2. Call library functions directly
+    lib.call("puts", ["Hello from C!"], "int");
+    lib.call("printf", ["Number: %d, Float: %f\n", 42, 3.14], "int");
+    
+    // 3. Get function pointers
+    dyn puts = lib.sym("puts");
+    dyn printf = lib.sym("printf");
+    dyn malloc = lib.sym("malloc");
+    dyn free = lib.sym("free");
+    dyn strlen = lib.sym("strlen");
+    
+    // 3. Call via function pointers
+    dyn msg = "Hello from raw call!";
+    ffi.callRaw(printf, [msg, "\n"], "int");
+    
+// 4. Memory allocation
+    io.Terminal.Out << "--- Memory ops ---" << io.Terminal.EOL;
+    dyn p = ffi.callRaw(malloc, [64], "ptr");
+    io.Terminal.Out << "malloc(64) = " << p << io.Terminal.EOL;
+    
+    // Write/read memory (strings) - address first, then offset
+    ffi.strWrite(p, 0, "Hello from raw memory!");
+    dyn s = ffi.strRead(p);
+    io.Terminal.Out << "Read: " << s << io.Terminal.EOL;
+    
+    // Free
+    ffi.callVoid(free, [p]);
+    
+    // 4. Type sizes
+    io.Terminal.Out << "--- Type sizes ---" << io.Terminal.EOL;
+    io.Terminal.Out << "int: " << ffi.sizeof("int") << " bytes" << io.Terminal.EOL;
+    io.Terminal.Out << "float: " << ffi.sizeof("float") << " bytes" << io.Terminal.EOL;
+    io.Terminal.Out << "double: " << ffi.sizeof("double") << " bytes" << io.Terminal.EOL;
+    io.Terminal.Out << "ptr: " << ffi.sizeof("ptr") << " bytes" << io.Terminal.EOL;
+    io.Terminal.Out << "char: " << ffi.sizeof("char") << " bytes" << io.Terminal.EOL;
+    
+    // 5. Different return types
+    io.Terminal.Out << "--- Return types ---" << io.Terminal.EOL;
+    dyn len = ffi.callInt(strlen, ["Hello"]);
+    io.Terminal.Out << "strlen('Hello') = " << len << io.Terminal.EOL;
+    
+    // sin is in libm, skip for now
+    // dyn d = ffi.callFloat(lib.sym("sin"), [1.5708]);
+    // io.Terminal.Out << "sin(pi/2) = " << d << io.Terminal.EOL;
+    
+    ffi.callVoid(puts, ["Void return test"]);
+    
+    dyn s = ffi.callStr(lib.sym("getenv"), ["PATH"]);
+    io.Terminal.Out << "getenv('PATH') = " << s << io.Terminal.EOL;
+    
+    // 5. Library class methods
+    io.Terminal.Out << "--- Library class ---" << io.Terminal.EOL;
+    dyn m = lib.sym("malloc");
+    dyn f = lib.sym("free");
+    dyn p = lib.call("malloc", [32], "ptr");
+    io.Terminal.Out << "lib.call malloc = " << p << io.Terminal.EOL;
+    lib.call("free", [p], "void");
+    
+    // 6. String operations
+    io.Terminal.Out << "--- String ops ---" << io.Terminal.EOL;
+    dyn strPtr = ffi.callRaw(lib.sym("strdup"), ["Hello FFI"], "ptr");
+    dyn s2 = ffi.strRead(strPtr);
+    io.Terminal.Out << "strRead: " << s2 << io.Terminal.EOL;
+    ffi.callVoid(free, [strPtr]);
+    
+    // Cleanup
+    lib.close();
+    
+    io.Terminal.Out << "=== All FFI tests passed! ===" << io.Terminal.EOL;
+}
+
+main();

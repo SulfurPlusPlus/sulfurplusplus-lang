@@ -26,7 +26,7 @@ Comment      ::= LineComment | BlockComment ;
 
 ### 2.2 Kata Kunci (Keywords)
 ```ebnf
-Keyword ::= "var"   | "let"     | "auto"   | "fn"      | "class"    | "struct"
+Keyword ::= "var"   | "let"     | "auto"   | "seq"      | "class"    | "struct"
           | "if"    | "else"    | "while"  | "for"     | "in"       | "match"
           | "try"   | "catch"   | "finally"| "throw"   | "return"   | "defer"
           | "import"| "export"  | "expose" | "as"      | "unsafe"   | "delete"
@@ -103,17 +103,17 @@ LetDecl ::= "let" Identifier [ ":" TypeAnnotation ] "=" Expression ";" ;
 
 TypeAnnotation ::= Identifier | BasicType ;
 BasicType ::= "int_64" | "float_64" | "complex_128" | "str" | "char" 
-            | "bool"   | "list"     | "dict"        | "set" | "fn" | "ptr" ;
+            | "bool"   | "list"     | "dict"        | "set" | "seq" | "ptr" ;
 ```
 
 ### 3.4 Fungsi (Functions & Lambdas)
 ```ebnf
-FnDecl ::= "fn" Identifier "(" [ ParameterList ] ")" [ ":" TypeAnnotation ] Block ;
+FnDecl ::= "seq" Identifier "(" [ ParameterList ] ")" [ ":" TypeAnnotation ] Block ;
 
 ParameterList ::= Parameter { "," Parameter } ;
 Parameter     ::= Identifier [ ":" TypeAnnotation ] ;
 
-LambdaExpr    ::= "fn" "(" [ ParameterList ] ")" [ ":" TypeAnnotation ] Block ;
+LambdaExpr    ::= "seq" "(" [ ParameterList ] ")" [ ":" TypeAnnotation ] Block ;
 ```
 
 ### 3.5 Pemrograman Berorientasi Objek (Class & Struct)
@@ -122,7 +122,7 @@ ClassDecl  ::= "class" Identifier "{" { ClassMember } "}" ;
 ClassMember::= FieldDecl | MethodDecl | ConstructorDecl | DestructorDecl ;
 
 FieldDecl       ::= Identifier [ ":" TypeAnnotation ] ";" ;
-MethodDecl      ::= "fn" Identifier "(" [ ParameterList ] ")" Block ;
+MethodDecl      ::= "seq" Identifier "(" [ ParameterList ] ")" Block ;
 ConstructorDecl ::= "+" IntegerLiteral ">" "init" ";" FnDecl ;
 DestructorDecl  ::= "~" IntegerLiteral ">" "cleanup" ";" FnDecl ;
 

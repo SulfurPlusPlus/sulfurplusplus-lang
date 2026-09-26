@@ -1,0 +1,85 @@
+// std/net.sfpp
+// Sulfur++ Networking Module
+// TCP/UDP sockets, HTTP client/server, basic networking via FFI
+
+export this as std/net;
+import std/ffi;
+import std/json as json;
+
+seq _b(name) {
+    return ffi.builtin(name);
+}
+
+// --- TCP Client ---
+seq tcpConnect(host, port) {
+    return _b("net_tcp_connect")(host, port);
+}
+
+seq tcpSend(sock, data) {
+    return _b("net_tcp_send")(sock, data);
+}
+
+seq tcpRecv(sock, maxLen) {
+    return _b("net_tcp_recv")(sock, maxLen);
+}
+
+seq tcpClose(sock) {
+    return _b("net_tcp_close")(sock);
+}
+
+// --- UDP ---
+seq udpSend(host, port, data) {
+    return _b("net_udp_send")(host, port, data);
+}
+
+seq udpRecv() {
+    return _b("net_udp_recv")();
+}
+
+// --- HTTP Client ---
+seq httpGet(url) {
+    return _b("net_http_get")(url);
+}
+
+seq httpPost(url, body) {
+    return _b("net_http_post")(url, body);
+}
+
+seq httpPut(url, body) {
+    return _b("net_http_put")(url, body);
+}
+
+seq httpDelete(url) {
+    return _b("net_http_delete")(url);
+}
+
+seq httpPatch(url, body) {
+    return _b("net_http_patch")(url, body);
+}
+
+// --- HTTP Server ---
+seq httpServer(port, handler) {
+    return _b("net_http_server")(port, handler);
+}
+
+// --- WiFi (embedded) ---
+seq wifiConnect(ssid, password) {
+    return _b("net_wifi_connect")(ssid, password);
+}
+
+seq wifiStatus() {
+    return _b("net_wifi_status")();
+}
+
+// --- MQTT ---
+seq mqttConnect(broker, clientId) {
+    return _b("net_mqtt_connect")(broker, clientId);
+}
+
+seq mqttPublish(client, topic, message) {
+    return _b("net_mqtt_publish")(client, topic, message);
+}
+
+seq mqttSubscribe(client, topic) {
+    return _b("net_mqtt_subscribe")(client, topic);
+}

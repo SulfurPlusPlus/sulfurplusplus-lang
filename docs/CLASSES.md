@@ -10,15 +10,15 @@ Kelas adalah tipe referensi dengan dukungan konstruktor `init` dan metode:
 
 ```sfpp
 class User {
-    let name: str;
-    var age: int_64;
+    str name;
+    int_64 age;
 
     init(name: str, age: int_64) {
         this.name = name;
         this.age = age;
     }
 
-    fn greet() {
+    seq greet() {
         print("Hello " + this.name);
     }
 }
@@ -26,8 +26,7 @@ class User {
 
 ### Penggunaan Instans Kelas:
 ```sfpp
-let user = User("Lutfi", 21);
-user.greet();
+dyn user = User("Lutfi", 21);user.greet();
 ```
 
 ---

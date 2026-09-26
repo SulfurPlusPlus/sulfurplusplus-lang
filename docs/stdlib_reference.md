@@ -19,8 +19,8 @@ import std/alias --use=[NOLIBNAME];     // Import with flags
 
 | Module | Description | Key Exports |
 |--------|-------------|-------------|
-| `std/builtin` | Core language builtins | `delay`, `typeOf`, `len`, `range`, `exit`, `assert`, `Terminal`, `TIO` |
-| `std/io` | File I/O & terminal streams | `readFile`, `writeFile`, `Terminal`, `TIO` |
+| `std/builtin` | Core language builtins | `delay`, `typeOf`, `len`, `range`, `exit`, `assert`, `Terminal` |
+| `std/io` | File I/O & terminal streams | `readFile`, `writeFile`, `Terminal` |
 | `std/sys` | System/hardware access | `GPIO`, `WiFiManager`, `exec`, `Pointer` |
 | `std/collections` | List/dict/set utilities | `map`, `filter`, `reduce`, `sort`, `keys`, `values` |
 | `std/math` | Mathematical functions & constants | `PI`, `sin`, `cos`, `sqrt`, `complex`, `matrix_*` |
@@ -34,7 +34,11 @@ import std/alias --use=[NOLIBNAME];     // Import with flags
 | `std/runtime` | Runtime introspection | `Runtime.uptimeMillis()`, `getEngineName()` |
 | `std/science` | Physical constants | `C`, `G`, `H`, `K`, `NA`, `R` |
 | `std/alias` | Alias/shortcut system | `Alias.create(pattern, expansion)` |
-| `std/ffi` | Foreign Function Interface | `load`, `callInt`, `callFloat`, `memRead` |
+| `std/ffi` | Foreign Function Interface | `load`, `loadHeader`, `callInt`, `callFloat`, `memRead` |
+| `std/fs` | Filesystem operations (CRUID) | `read`, `write`, `exists`, `listDir`, `isFile`, `mkdir` |
+| `std/vfs` | Virtual filesystem (in-RAM) | `write`, `read`, `exists`, `list`, `flush` |
+| `std/libc` | C stdlib via FFI (no `expose`) | `getenv`, `system`, `exit`, `strlen`, `malloc`, `free` |
+| `std/ctype` | Character classification via FFI | `isalpha`, `isdigit`, `toUpper`, `toLower`, `isAllDigits` |
 
 ---
 
@@ -87,22 +91,17 @@ Terminal.Out << "stdout" << "\n";
 Terminal.Err << "stderr" << "\n";
 Terminal.Warn << "warning" << "\n";
 Terminal.In  // stdin marker
-Terminal.Return  // special return marker
 Terminal.EOL  // "\n"
 ```
 
-**TIO** — Structured error/warning builder:
+> **⚠️ Deprecation Notice:** The `<<` stream operator syntax shown above is **deprecated** and will be removed in a future version. Use the new function-call syntax instead:
 ```sfpp
-var err = TIO.E("message");              // Error
-var fe  = TIO.FE("fatal");               // Fatal error
-var warn = TIO.W("warning");             // Warning
-
-// Decorate with context
-TIO.withCategory(err, "NETWORK");
-TIO.withCode(err, "CONN_001");
-TIO.withHint(err, "Check cable");
-TIO.withContext(err, {"port": 8080});
+Terminal.Out("stdout");
+Terminal.Err("stderr");
+Terminal.Warn("warning");
 ```
+
+See [Migration Guide](MIGRATION_GUIDE.md) for complete migration instructions.
 
 ---
 
@@ -130,18 +129,12 @@ File system and terminal I/O.
 | `mkdir` | `mkdir(path: str)` | Create directory (recursive) |
 
 ### Re-exports
-- `Terminal`, `TIO` from `std/builtin`
+- `Terminal` from `std/builtin`
 
-### TIO Helpers (local aliases)
-```sfpp
-let io_e            = TIO.E;
-let io_fe           = TIO.FE;
-let io_w            = TIO.W;
-let io_withCategory = TIO.withCategory;
-let io_withCode     = TIO.withCode;
-let io_withHint     = TIO.withHint;
-let io_withContext  = TIO.withContext;
-```
+### Error Handling
+Use `throw "message"` for error reporting. Structured error dicts (formerly TIO) are no longer available.
+
+### TIO Helpers (deprecated — use throw instead)
 
 ---
 
@@ -166,10 +159,10 @@ Low-level system, hardware, and OS access.
 class Pointer {
     address;
     +1>init;
-    fn init(addr) { this.address = addr; }
-    fn read() { var val = null; unsafe { val = nativeMemRead(this.address); } return val; }
-    fn write(val) { unsafe { nativeMemWrite(this.address, val); } }
-    fn free() { unsafe { nativeFree(this.address); } }
+    seq init(addr) { this.address = addr; }
+    seq read() { var val = null; unsafe { val = nativeMemRead(this.address); } return val; }
+    seq write(val) { unsafe { nativeMemWrite(this.address, val); } }
+    seq free() { unsafe { nativeFree(this.address); } }
 }
 ```
 
@@ -185,10 +178,10 @@ class Pointer {
 class GPIO {
     pin;
     +1>init;
-    fn init(pinNum) { this.pin = pinNum; }
-    fn setMode(mode) { unsafe { nativeGpioMode(this.pin, mode); } }
-    fn write(value) { unsafe { nativeGpioWrite(this.pin, value); } }
-    fn read() { var val = 0; unsafe { val = nativeGpioRead(this.pin); } return val; }
+    seq init(pinNum) { this.pin = pinNum; }
+    seq setMode(mode) { unsafe { nativeGpioMode(this.pin, mode); } return this; }
+    seq write(value) { unsafe { nativeGpioWrite(this.pin, value); } }
+    seq read() { var val = 0; unsafe { val = nativeGpioRead(this.pin); } return val; }
 }
 ```
 
@@ -202,21 +195,18 @@ class GPIO {
 class WiFiManager {
     connected;
     +1>init;
-    fn init() { this.connected = false; }
-    fn connect(ssid, password) {
-        var result = false;
+    seq init() { this.connected = false; }
+    seq connect(ssid, password) {
+        bool result = false;
         unsafe {
-            Terminal.Out << "[sys.network] Connecting to " << ssid << "..." << Terminal.EOL;
+            Terminal.Out("[sys.network] Connecting to " + ssid + "...");
             result = nativeWifiConnect(ssid, password);
         }
         if (result) {
             this.connected = true;
             return true;
         } else {
-            return io_withHint(
-                io_withCode(io_withCategory(io_e("Failed to connect to WiFi"), "SYS_NETWORK"), "WIFI_ERR_001"),
-                "Ensure the SSID and password are correct, and the adapter is enabled."
-            );
+            throw "Failed to connect to WiFi (SYS_NETWORK:WIFI_ERR_001) — Ensure SSID and password are correct";
         }
     }
 }
@@ -229,9 +219,8 @@ class WiFiManager {
 | `nativeExec` | `nativeExec(cmd: str) -> str` | Execute shell command |
 
 ```sfpp
-fn exec(cmd) {
-    var result = null;
-    unsafe { result = nativeExec(cmd); }
+seq exec(cmd) {
+    dyn result = null;    unsafe { result = nativeExec(cmd); }
     return result;
 }
 ```
@@ -239,14 +228,14 @@ fn exec(cmd) {
 ### Mocking Support
 
 ```sfpp
-fn mockWifiConnect(ssid, pass) {
-    Terminal.Out << "[sys.mock] Intercepted WiFi connection to " << ssid << Terminal.EOL;
+seq mockWifiConnect(ssid, pass) {
+    Terminal.Out("[sys.mock] Intercepted WiFi connection to " + ssid);
     return true;
 }
 
-fn applyWifiMock() {
+seq applyWifiMock() {
     overwrite nativeWifiConnect = mockWifiConnect;
-    Terminal.Out << "[sys.mock] Overwritten nativeWifiConnect" << Terminal.EOL;
+    Terminal.Out("[sys.mock] Overwritten nativeWifiConnect");
 }
 ```
 
@@ -387,9 +376,7 @@ Linear algebra operations on `list<list<float_64>>`.
 ```sfpp
 import std/matrix as mat;
 
-var A = [[1, 2], [3, 4]];
-var B = mat.m_Eye(2);
-var C = mat.m_Mul(A, B);  // [[1, 2], [3, 4]]
+list A = [[1, 2], [3, 4]];dyn B = mat.m_Eye(2);dyn C = mat.m_Mul(A, B);// [[1, 2], [3, 4]]
 ```
 
 ---
@@ -459,12 +446,10 @@ Internal parser class — use module functions instead.
 ```sfpp
 import std/json as json;
 
-var data = json.parse("{\"name\": \"sulfur\", \"version\": 1}");
-json.stringify(data);    // {"name":"sulfur","version":1}
+dyn data = json.parse("{\"name\": \"sulfur\", \"version\": 1}");json.stringify(data);    // {"name":"sulfur","version":1}
 json.pretty(data);       // {\n    "name": "sulfur",\n    "version": 1\n}
 json.stringifyFile("config.json", data);
-var loaded = json.parseFile("config.json");
-```
+dyn loaded = json.parseFile("config.json");```
 
 ---
 
@@ -486,8 +471,8 @@ Timing utilities.
 ### Convenience
 
 ```sfpp
-fn millis() { return micros() / 1000; }
-fn seconds() { return millis() / 1000; }
+seq millis() { return micros() / 1000; }
+seq seconds() { return millis() / 1000; }
 ```
 
 ---
@@ -513,10 +498,10 @@ Hardware Abstraction Layer for GPIO (embedded/IoT).
 class Pin {
     pinNumber;
     +1>init;
-    fn init(pin) { this.pinNumber = pin; }
-    fn mode(m) { unsafe { iot_gpio_mode(this.pinNumber, m); } return this; }
-    fn write(val) { unsafe { iot_gpio_write(this.pinNumber, val); } }
-    fn read() { var val = 0; unsafe { val = iot_gpio_read(this.pinNumber); } return val; }
+    seq init(pin) { this.pinNumber = pin; }
+    seq mode(m) { unsafe { iot_gpio_mode(this.pinNumber, m); } return this; }
+    seq write(val) { unsafe { iot_gpio_write(this.pinNumber, val); } }
+    seq read() { var val = 0; unsafe { val = iot_gpio_read(this.pinNumber); } return val; }
 }
 ```
 
@@ -529,8 +514,7 @@ class Pin {
 ```sfpp
 import std/hal as hal;
 
-var led = hal.createPin(13);
-led.mode(hal.OUTPUT);
+dyn led = hal.createPin(13);led.mode(hal.OUTPUT);
 led.write(hal.HIGH);
 hal.delay(500);
 led.write(hal.LOW);
@@ -555,11 +539,10 @@ Simple async event loop (cooperative multitasking).
 ### Internal
 
 ```sfpp
-var tasks = [];  // List of {trigger, callback, delay, type}
+list tasks = [];// List of {trigger, callback, delay, type}
 
-fn addTask(delay, callback, type) {
-    var triggerTime = time.micros() + (delay * 1000);
-    tasks.push({"trigger": triggerTime, "callback": callback, "delay": delay, "type": type});
+seq addTask(delay, callback, type) {
+    dyn triggerTime = time.micros() + (delay * 1000);    tasks.push({"trigger": triggerTime, "callback": callback, "delay": delay, "type": type});
 }
 ```
 
@@ -568,11 +551,11 @@ fn addTask(delay, callback, type) {
 ```sfpp
 import std/events as events;
 
-events.setInterval(1000, fn() {
+events.setInterval(1000, seq() {
     print("Tick!");
 });
 
-events.setTimeout(5000, fn() {
+events.setTimeout(5000, seq() {
     print("Done!");
     // Note: no way to stop loop currently
 });
@@ -629,19 +612,18 @@ Runtime introspection.
 ```sfpp
 class RuntimeAPI {
     startTime;
-    fn init() { this.startTime = time.micros(); }
-    fn uptimeMillis() { return (time.micros() - this.startTime) / 1000; }
-    fn uptimeSeconds() { return (time.micros() - this.startTime) / 1000000.0; }
-    fn getEngineName() { return "combust"; }
-    fn getLanguage() { return "Sulfur++"; }
+    seq init() { this.startTime = time.micros(); }
+    seq uptimeMillis() { return (time.micros() - this.startTime) / 1000; }
+    seq uptimeSeconds() { return (time.micros() - this.startTime) / 1000000.0; }
+    seq getEngineName() { return "combust"; }
+    seq getLanguage() { return "Sulfur++"; }
 }
 ```
 
 ### Global Instance
 
 ```sfpp
-var Runtime = new RuntimeAPI();
-```
+dyn Runtime = new RuntimeAPI();```
 
 ```sfpp
 import std/runtime as rt;
@@ -671,13 +653,7 @@ Physical constants (SI units).
 ### Convenience Aliases
 
 ```sfpp
-let speedOfLight = C;
-let planckConstant = H;
-let gravitationalConstant = G;
-let boltzmannConstant = K;
-let avogadroNumber = NA;
-let gasConstant = R;
-```
+dyn speedOfLight = C;dyn planckConstant = H;dyn gravitationalConstant = G;dyn boltzmannConstant = K;dyn avogadroNumber = NA;dyn gasConstant = R;```
 
 ---
 
@@ -698,15 +674,11 @@ expose "__alias_register__" as __alias_register__;
 ```sfpp
 class AliasAPI {
     +1>init;
-    fn init() {}
-    fn create(pattern, expansion) {
-        var parenPos = string.indexOf(pattern, "(");
-        var name = pattern;
-        var argsPart = "";
-        if (parenPos != -1) {
+    seq init() {}
+    seq create(pattern, expansion) {
+        dyn parenPos = string.indexOf(pattern, "(");        dyn name = pattern;        str argsPart = "";        if (parenPos != -1) {
             name = string.slice(pattern, 0, parenPos);
-            var endParen = string.indexOf(pattern, ")");
-            if (endParen != -1) {
+            dyn endParen = string.indexOf(pattern, ")");            if (endParen != -1) {
                 argsPart = string.slice(pattern, parenPos + 1, endParen);
             }
         }
@@ -718,15 +690,14 @@ class AliasAPI {
 ### Global Instance
 
 ```sfpp
-var Alias = new AliasAPI();
-```
+dyn Alias = new AliasAPI();```
 
 ### Usage
 
 ```sfpp
 import std/alias as alias;
 
-alias.Alias.create("log(msg)", "Terminal.Out << msg << Terminal.EOL");
+alias.Alias.create("log(msg)", "Terminal.Out(msg)");
 alias.Alias.create("range(n)", "std/builtin.range(0, n)");
 ```
 
@@ -744,13 +715,12 @@ Foreign Function Interface for calling C/C++ shared libraries.
 class Library {
     handle;
     +1>init;
-    fn init(h) { this.handle = h; }
-    fn sym(name) { return ffi_dlsym(this.handle, name); }
-    fn call(name, args, retType) {
-        var func = ffi_dlsym(this.handle, name);
-        return ffi_call(func, args, retType);
+    seq init(h) { this.handle = h; }
+    seq sym(name) { return ffi_dlsym(this.handle, name); }
+    seq call(name, args, retType) {
+        dyn func = ffi_dlsym(this.handle, name);        return ffi_call(func, args, retType);
     }
-    fn close() { ffi_dlclose(this.handle); }
+    seq close() { ffi_dlclose(this.handle); }
 }
 ```
 
@@ -769,6 +739,7 @@ class Library {
 | `strRead` | `strRead(address: ptr) -> str` | Read null-terminated C string |
 | `strWrite` | `strWrite(address: ptr, offset: int_64, value: str)` | Write C string |
 | `sizeof` | `sizeof(typeName: str) -> int_64` | Size of C type |
+| `loadHeader` | `loadHeader(headerPath: str) -> Library` | Load shared library from header name |
 
 ### Supported Return Types (for `ffi_call`)
 
@@ -789,20 +760,97 @@ class Library {
 ```sfpp
 import std/ffi as ffi;
 
-var libc = ffi.load("libc.so.6");
-var strlen = libc.sym("strlen");
-
+dyn libc = ffi.load("libc.so.6");dyn strlen = libc.sym("strlen");
 // Call via wrapper
-var len = ffi.callInt(strlen, ["Hello, FFI!"]);  // Returns 11
+dyn len = ffi.callInt(strlen, ["Hello, FFI!"]);// Returns 11
 
 // Or call directly
-var len2 = ffi.call(strlen, ["Hello"], "int");
-
+dyn len2 = ffi.call(strlen, ["Hello"], "int");
 // Memory operations
-var ptr = ffi.callRaw(libc.sym("malloc"), [256], "ptr");
-ffi.memWrite(ptr, 0, 42);
-var val = ffi.memRead(ptr, 0);  // 42
+dyn ptr = ffi.callRaw(libc.sym("malloc"), [256], "ptr");ffi.memWrite(ptr, 0, 42);
+dyn val = ffi.memRead(ptr, 0);// 42
 ffi.callVoid(libc.sym("free"), [ptr]);
+```
+
+---
+
+## std/fs
+
+**Source:** `src/stdlib/fs.sfpp`
+
+Filesystem operations — CRUID-compliant wrapper around native `io_*` builtins. Provides a concise API for file I/O, directory listing, and path queries.
+
+### Import
+
+```sfpp
+import std/fs as fs;
+```
+
+### Functions
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `read` | `read(path: str) -> str` | Read entire file content |
+| `write` | `write(path: str, content: str)` | Write content to file (overwrite) |
+| `append` | `append(path: str, content: str)` | Append content to file |
+| `exists` | `exists(path: str) -> bool` | Check if file or directory exists |
+| `deleteFile` | `deleteFile(path: str)` | Delete a file |
+| `readLines` | `readLines(path: str) -> list<str>` | Read file as list of lines |
+| `writeLines` | `writeLines(path: str, lines: list<str>)` | Write list of lines to file |
+| `cwd` | `cwd() -> str` | Current working directory |
+| `listDir` | `listDir(path: str) -> list<str>` | List directory contents |
+| `isDir` | `isDir(path: str) -> bool` | Check if path is a directory |
+| `isFile` | `isFile(path: str) -> bool` | Check if path is a file |
+| `mkdir` | `mkdir(path: str)` | Create directory |
+
+### Example
+
+```sfpp
+import std/fs as fs;
+
+dyn content = fs.read("config.txt");
+fs.write("output.txt", "Hello, World!");
+if (fs.exists("data/")) {
+    dyn files = fs.listDir("data/");
+    Terminal.Out("Found " + files.len() + " files");
+}
+```
+
+---
+
+## std/vfs
+
+**Source:** `src/stdlib/vfs.sfpp`
+
+Virtual filesystem — in-memory, dict-backed file store with optional flush to the real filesystem via `std/fs`. Use `vfs` for caching, mocking, or build-system intermediates without touching flash/disk until `vfs.flush()` is called.
+
+### Import
+
+```sfpp
+import std/vfs as vfs;
+```
+
+### Functions
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `write` | `write(path: str, content: str)` | Write to virtual store (in RAM) |
+| `read` | `read(path: str) -> str` | Read from virtual store; falls back to `fs.read` if not cached |
+| `exists` | `exists(path: str) -> bool` | Check virtual store or real FS |
+| `deleteFile` | `deleteFile(path: str)` | Remove entry from virtual store only |
+| `list` | `list(prefix: str) -> list<str>` | List virtual paths (optionally filtered by prefix) |
+| `flush` | `flush()` | Write all virtual entries to real FS, then clear the store |
+
+### Example
+
+```sfpp
+import std/vfs as vfs;
+
+// Write to RAM (super fast, no flash wear)
+vfs.write("/cache/temp.json", '{"temp": 25.6}');
+dyn cached = vfs.read("/cache/temp.json");
+// Flush to real filesystem when ready
+vfs.flush();
 ```
 
 ---
@@ -826,7 +874,7 @@ std/string
   └── (no deps)
 
 std/io
-  └── std/builtin (Terminal, TIO)
+  └── std/builtin (Terminal)
 
 std/time
   └── std/builtin (delay, now)
@@ -851,12 +899,26 @@ std/science
   └── std/builtin (expose)
 
 std/sys
-  └── std/builtin (Terminal, TIO, overwrite)
-  └── std/io (io_e, io_withCategory, etc.)
+  └── std/ffi (ffi.builtin for native calls)
 
 std/alias
   └── std/string (indexOf, slice)
   └── std/builtin (__alias_register__)
+
+std/fs
+  └── std/ffi (ffi.builtin for io_* functions)
+
+std/vfs
+  └── std/fs (read, exists, write)
+
+std/libc
+  └── std/ffi (load, callInt, callVoid, callStr, callRaw)
+  └── (no other deps)
+
+std/ctype
+  └── std/ffi (callInt, callStr)
+  └── std/libc (_libc handle)
+  └── std/builtin (ord, chr)
 
 std/ffi
   └── std/builtin (expose native ffi_*)

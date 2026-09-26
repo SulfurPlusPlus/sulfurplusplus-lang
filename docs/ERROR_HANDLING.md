@@ -10,8 +10,7 @@ Dokumen ini mendefinisikan mekanisme penanganan error terstruktur (`try/catch`) 
 
 ```sfpp
 try {
-    let data = readFile("data.txt");
-} catch error {
+    dyn data = readFile("data.txt");} catch error {
     print(error);
 } finally {
     print("Done");
@@ -30,7 +29,7 @@ throw Error("File not found");
 Untuk pemrograman sistem performa tinggi tanpa overhead stack unwinding, Sulfur++ menyediakan pola `Result<T, E>`:
 
 ```sfpp
-fn readConfig() -> Result<Config, Error> {
+seq readConfig() -> Result<Config, Error> {
     // ...
 }
 ```

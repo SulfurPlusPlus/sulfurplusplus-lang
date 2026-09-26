@@ -1,4 +1,5 @@
 #include "../include/value.hpp"
+#include "../include/environment.hpp"
 #include <cmath>
 #include <sstream>
 #include <stdexcept>
@@ -279,7 +280,7 @@ std::string Value::typeName() const {
         if constexpr (std::is_same_v<T, char>)
           return "char";
         if constexpr (std::is_same_v<T, std::shared_ptr<FunctionValue>>)
-          return "fn";
+          return "seq";
         if constexpr (std::is_same_v<T, std::shared_ptr<ClassDef>>)
           return "class";
         if constexpr (std::is_same_v<T, std::shared_ptr<ClassInstance>>)
@@ -328,4 +329,150 @@ bool Value::equals(const Value &other) const {
   if (isChar() && other.isChar())
     return asChar() == other.asChar();
   return false;
+}
+
+// --- GCObject implementations
+// ----------------------------------------------------------------
+
+void FunctionValue::mark() {
+    setMarked(true);
+}
+
+void FunctionValue::trace(std::unordered_set<GCObject*>& visited) {
+    if (visited.count(this)) return;
+    visited.insert(this);
+    
+    if (closure) {
+        for (const auto& [name, entry] : closure->vars()) {
+            traceValueImpl(entry.value, visited);
+        }
+        if (closure->parent()) {
+            // Note: parent environments are traced via the interpreter's root set
+        }
+    }
+    for (auto& def : paramDefaults) {
+        // AST nodes not GC-tracked
+    }
+}
+
+void ClassDef::mark() {
+    setMarked(true);
+}
+
+void ClassDef::trace(std::unordered_set<GCObject*>& visited) {
+    if (visited.count(this)) return;
+    visited.insert(this);
+    
+    if (methods) {
+        for (const auto& [name, entry] : methods->vars()) {
+            traceValueImpl(entry.value, visited);
+        }
+    }
+}
+
+void ClassInstance::mark() {
+    setMarked(true);
+}
+
+void ClassInstance::trace(std::unordered_set<GCObject*>& visited) {
+    if (visited.count(this)) return;
+    visited.insert(this);
+    
+    if (def) {
+        def->mark();
+        def->trace(visited);
+    }
+    if (members) {
+        for (const auto& [name, entry] : members->vars()) {
+            traceValueImpl(entry.value, visited);
+        }
+    }
+}
+
+void StructDef::mark() {
+    setMarked(true);
+}
+
+void StructDef::trace(std::unordered_set<GCObject*>& visited) {
+    if (visited.count(this)) return;
+    visited.insert(this);
+}
+
+void StructInstance::mark() {
+    setMarked(true);
+}
+
+void StructInstance::trace(std::unordered_set<GCObject*>& visited) {
+    if (visited.count(this)) return;
+    visited.insert(this);
+    
+    if (def) {
+        def->mark();
+        def->trace(visited);
+    }
+    for (auto& [k, v] : fields) {
+        traceValueImpl(v, visited);
+    }
+}
+
+void ListValue::mark() {
+    setMarked(true);
+}
+
+void ListValue::trace(std::unordered_set<GCObject*>& visited) {
+    if (visited.count(this)) return;
+    visited.insert(this);
+    
+    for (auto& elem : elements) {
+        traceValueImpl(elem, visited);
+    }
+}
+
+void SetValue::mark() {
+    setMarked(true);
+}
+
+void SetValue::trace(std::unordered_set<GCObject*>& visited) {
+    if (visited.count(this)) return;
+    visited.insert(this);
+    
+    for (auto& elem : elements) {
+        traceValueImpl(elem, visited);
+    }
+}
+
+void DictValue::mark() {
+    setMarked(true);
+}
+
+void DictValue::trace(std::unordered_set<GCObject*>& visited) {
+    if (visited.count(this)) return;
+    visited.insert(this);
+    
+    for (auto& [k, v] : pairs) {
+        traceValueImpl(v, visited);
+    }
+}
+
+void traceValueImpl(const ValuePtr& val, std::unordered_set<sulfur::GCObject*>& visited) {
+    std::visit([&visited](const auto& v) {
+        using T = std::decay_t<decltype(v)>;
+        if constexpr (std::is_same_v<T, std::shared_ptr<FunctionValue>>) {
+            if (v) { v->mark(); v->trace(visited); }
+        } else if constexpr (std::is_same_v<T, std::shared_ptr<ClassDef>>) {
+            if (v) { v->mark(); v->trace(visited); }
+        } else if constexpr (std::is_same_v<T, std::shared_ptr<ClassInstance>>) {
+            if (v) { v->mark(); v->trace(visited); }
+        } else if constexpr (std::is_same_v<T, std::shared_ptr<StructDef>>) {
+            if (v) { v->mark(); v->trace(visited); }
+        } else if constexpr (std::is_same_v<T, std::shared_ptr<StructInstance>>) {
+            if (v) { v->mark(); v->trace(visited); }
+        } else if constexpr (std::is_same_v<T, std::shared_ptr<ListValue>>) {
+            if (v) { v->mark(); v->trace(visited); }
+        } else if constexpr (std::is_same_v<T, std::shared_ptr<SetValue>>) {
+            if (v) { v->mark(); v->trace(visited); }
+        } else if constexpr (std::is_same_v<T, std::shared_ptr<DictValue>>) {
+            if (v) { v->mark(); v->trace(visited); }
+        }
+    }, val.data);
 }

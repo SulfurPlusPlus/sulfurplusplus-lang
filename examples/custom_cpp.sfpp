@@ -1,0 +1,43 @@
+// Example: Custom C++ Library Integration via FFI
+import std/ffi as ffi;
+import std/io as io;
+
+seq main() {
+    io.Terminal.Out << "=== Test Custom C++ ===" << io.Terminal.EOL;
+    
+    // Try to load the custom math library
+    dyn lib = null;
+    try {
+        lib = ffi.load("./examples/libcustom_math.so");
+        io.Terminal.Out << "Loaded library successfully" << io.Terminal.EOL;
+    } catch (e) {
+        io.Terminal.Out << "Could not load library: " << e << io.Terminal.EOL;
+        io.Terminal.Out << "This example requires libcustom_math.so to be built." << io.Terminal.EOL;
+        return;
+    }
+    
+    // Test basic math operations
+    dyn a = lib.call("add", [10, 5], "int");
+    io.Terminal.Out << "add(10, 5) = " << a << io.Terminal.EOL;
+    
+    dyn mul = lib.call("multiply", [6, 7], "int");
+    io.Terminal.Out << "multiply(6, 7) = " << mul << io.Terminal.EOL;
+    
+    dyn div = lib.call("divide", [20, 4], "int");
+    io.Terminal.Out << "divide(20, 4) = " << div << io.Terminal.EOL;
+    
+    dyn pow = lib.call("power", [2, 8], "int");
+    io.Terminal.Out << "power(2, 8) = " << pow << io.Terminal.EOL;
+    
+    // Factorial and Fibonacci
+    dyn fact = lib.call("factorial", [10], "int");
+    io.Terminal.Out << "factorial(10) = " << fact << io.Terminal.EOL;
+    
+    dyn fib = lib.call("fibonacci", [15], "int");
+    io.Terminal.Out << "fibonacci(15) = " << fib << io.Terminal.EOL;
+    
+    io.Terminal.Out << "=== All custom C++ tests passed! ===" << io.Terminal.EOL;
+    lib.close();
+}
+
+main();

@@ -3,41 +3,62 @@
 // Provides timing, delay, and profiling utilities.
 
 export this as std/time;
+import std/ffi;
+
+seq _b(name) {
+    return ffi.builtin(name);
+}
 
 // Expose native functions from the interpreter
-expose "delay" as delay;
-expose "delayMilliseconds" as delayMillis;
-expose "delayMicroseconds" as delayMicros;
-expose "now" as micros;
+dyn delay = _b("delay");
+dyn delayMillis = _b("delayMilliseconds");
+dyn delayMicros = _b("delayMicroseconds");
+dyn micros = _b("now");
 
 // Easy-to-use wrappers for better usability
-fn millis() {
+seq millis() {
     return micros() / 1000;
 }
 
-fn seconds() {
+seq seconds() {
     return millis() / 1000;
+}
+
+// Non-blocking / low-power style delay helpers (mirrors the brief's time.sleepMs)
+seq sleepMs(ms) {
+    delayMilliseconds(ms);
+}
+
+seq sleep(us) {
+    delay(us);
+}
+
+seq sleepMicros(us) {
+    delayMicroseconds(us);
+}
+
+seq sleepSeconds(s) {
+    delayMilliseconds(s * 1000);
 }
 
 class Stopwatch {
     startTime;
     running;
 
-    +1>init;
-    fn init() {
+    seq Stopwatch() {
         this.startTime = micros();
         this.running = true;
     }
 
-    fn elapsedMicros() {
+    seq elapsedMicros() {
         return micros() - this.startTime;
     }
 
-    fn elapsedMillis() {
+    seq elapsedMillis() {
         return (micros() - this.startTime) / 1000;
     }
 
-    fn reset() {
+    seq reset() {
         this.startTime = micros();
     }
 }

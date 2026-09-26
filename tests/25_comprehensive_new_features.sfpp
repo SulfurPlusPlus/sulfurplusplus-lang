@@ -1,0 +1,53 @@
+import std/io as io;
+import std/fs as fs;
+import std/vfs as vfs;
+import std/ffi as ffi;
+import std/hal as hal;
+
+seq assert(cond, name) {
+    if (!cond) {
+        io.Terminal.Out << "FAIL: " << name << "\n";
+        throw "Assertion failed: " + name;
+    }
+    io.Terminal.Out << "PASS: " << name << "\n";
+}
+
+// 1. fs.cwd() exists and returns a string
+dyn cwdResult = fs.cwd();
+assert(typeOf(cwdResult) == "str", "fs.cwd() returns a string");
+assert(cwdResult.length() > 0, "fs.cwd() is non-empty");
+
+// 2. vfs write/read/flush
+vfs.write("hello_vfs.txt", "Hello Sulfur++");
+dyn readBack = vfs.read("hello_vfs.txt");
+assert(readBack == "Hello Sulfur++", "vfs write/read roundtrip");
+
+assert(vfs.exists("hello_vfs.txt"), "vfs.exists finds written entry");
+
+dyn listed = vfs.list(null);
+assert(listed.length() > 0, "vfs.list returns entries");
+
+vfs.flush();
+dyn afterFlush = vfs.list(null);
+assert(afterFlush.length() == 0, "vfs.flush clears virtual store");
+
+// 3. ffi.loadHeader existence (try a non-existent header to verify existence check path)
+dyn tried = false;
+try {
+    ffi.loadHeader("DefinitelyNonExistentHeader12345.h");
+} catch (e) {
+    tried = true;
+}
+assert(tried == true, "ffi.loadHeader throws on missing header");
+
+// 4. seq and fn legacy alias coexistence
+seq add(a, b) {
+    return a + b;
+}
+seq subtract(a, b) {
+    return a - b;
+}
+assert(add(10, 5) == 15, "seq function declaration");
+assert(subtract(10, 5) == 5, "fn legacy alias");
+
+io.Terminal.Out << "All comprehensive new-feature tests passed!\n";

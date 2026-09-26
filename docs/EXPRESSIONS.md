@@ -9,10 +9,10 @@ Dokumen ini mendefinisikan ekspresi, aturan evaluasi, dan fitur sintaksis ekspre
 Pipeline operator menyalurkan hasil ekspresi kiri sebagai argumen pertama ke fungsi di sebelah kanan:
 
 ```sfpp
-let result = data 
-    |> filter(isValid) 
-    |> map(transform) 
-    |> sort() 
+dyn result = data
+    |> filter(isValid)
+    |> map(transform)
+    |> sort()
     |> collect();
 ```
 
@@ -41,8 +41,7 @@ for i in 0..100 step 5 {
 Ekspresi kondisional singkat:
 
 ```sfpp
-let status = age >= 18 ? "adult" : "minor";
-```
+dyn status = age >= 18 ? "adult" : "minor";```
 
 ---
 
@@ -52,12 +51,10 @@ Lambdas dideklarasikan menggunakan sintaksis `|params| -> ReturnType { ... }` at
 
 ```sfpp
 // Lambda eksplisit
-let square = |x: int_64| -> int_64 { return x * x; };
-print(square(5));
+dyn square = |x: int_64| -> int_64 { return x * x; };print(square(5));
 
 // Concise Lambda
-let square_concise = |x| x * x;
-```
+dyn square_concise = |x| x * x;```
 
 ---
 
@@ -67,19 +64,19 @@ Sulfur++ mendukung pembongkaran struktur data (*destructuring*):
 
 ### 5.1 Array / List Destructuring
 ```sfpp
-let [a, b, c] = numbers;
+dyn [a, b, c] = numbers;
 ```
 
 ### 5.2 Object / Struct Destructuring
 ```sfpp
-let {name, age} = user;
+dyn {name, age} = user;
 ```
 
 ### 5.3 Function Return Destructuring
 ```sfpp
-fn getUser() -> (str, int_64) {
+seq getUser() -> (str, int_64) {
     return ("Lutfi", 21);
 }
 
-let (name, age) = getUser();
+dyn (name, age) = getUser();
 ```

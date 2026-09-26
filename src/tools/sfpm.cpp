@@ -6,6 +6,8 @@
 #include <filesystem>
 #include <cstdlib>
 #include "../include/version.hpp"
+#include "../include/sulfur_toml.hpp"
+#include "../include/resolver.hpp"
 
 namespace fs = std::filesystem;
 
@@ -114,31 +116,31 @@ static int runLint(const std::string& target) {
 
 static std::string g_argv0;
 
-static std::string getCombustCmd() {
+static std::string getSfppCmd() {
     if (!g_argv0.empty()) {
         try {
             fs::path binDir = fs::path(g_argv0).parent_path();
             if (!binDir.empty()) {
-                if (fs::exists(binDir / "combust.exe")) return (binDir / "combust.exe").string();
-                if (fs::exists(binDir / "combust")) return (binDir / "combust").string();
+                if (fs::exists(binDir / "sfpp.exe")) return (binDir / "sfpp.exe").string();
+                if (fs::exists(binDir / "sfpp")) return (binDir / "sfpp").string();
             }
         } catch (...) {}
     }
-    if (fs::exists("build/combust")) return "./build/combust";
-    if (fs::exists("build/combust.exe")) return "build\\combust.exe";
-    if (fs::exists("./combust")) return "./combust";
-    if (fs::exists("combust.exe")) return "combust.exe";
-    if (fs::exists("combust.cmd")) return "combust.cmd";
+    if (fs::exists("build/sfpp")) return "./build/sfpp";
+    if (fs::exists("build/sfpp.exe")) return "build\\sfpp.exe";
+    if (fs::exists("./sfpp")) return "./sfpp";
+    if (fs::exists("sfpp.exe")) return "sfpp.exe";
+    if (fs::exists("sfpp.cmd")) return "sfpp.cmd";
 #ifdef _WIN32
-    return "combust.cmd";
+    return "sfpp.cmd";
 #else
-    return "combust";
+    return "sfpp";
 #endif
 }
 
 static int runBench() {
     if (fs::exists("benchmarks/run_benchmarks.sfpp")) {
-        std::string cmd = getCombustCmd() + " benchmarks/run_benchmarks.sfpp";
+        std::string cmd = getSfppCmd() + " benchmarks/run_benchmarks.sfpp";
         return std::system(cmd.c_str());
     }
     std::cerr << "[sfpm] Benchmark script not found.\n";
@@ -151,47 +153,86 @@ static int initProject(const std::string& name) {
         fs::create_directories(projDir);
     }
 
-    fs::path pkgFile = projDir / "sfpm.json";
+    fs::path pkgFile = projDir / "sulfur.toml";
     if (fs::exists(pkgFile)) {
-        std::cerr << "[sfpm] Project already initialized: sfpm.json exists.\n";
+        std::cerr << "[sfpm] Project already initialized: sulfur.toml exists.\n";
         return 1;
     }
 
     std::string projName = name.empty() ? projDir.filename().string() : name;
-    
-    // Create sfpm.json
+
+    // Create sulfur.toml
     std::ofstream pkg(pkgFile);
-    pkg << "{\n"
-        << "  \"name\": \"" << projName << "\",\n"
-        << "  \"version\": \"0.1.0\",\n"
-        << "  \"main\": \"src/main.sfpp\",\n"
-        << "  \"license\": \"MIT\",\n"
-        << "  \"dependencies\": {}\n"
-        << "}\n";
+    pkg << "# Sulfur++ Project Manifest\n"
+        << "# See https://docs.sulfur.dev/package-format for full reference.\n"
+        << "\n"
+        << "[package]\n"
+        << "name = \"" << projName << "\"\n"
+        << "version = \"0.1.0\"\n"
+        << "edition = \"2026\"\n"
+        << "description = \"A Sulfur++ project\"\n"
+        << "license = \"MIT\"\n"
+        << "\n"
+        << "[dependencies]\n"
+        << "\n"
+        << "[dev-dependencies]\n"
+        << "\n"
+        << "[features]\n"
+        << "default = []\n"
+        << "\n"
+        << "[build]\n"
+        << "entry = \"src/main.sfpp\"\n"
+        << "target = \"native\"\n"
+        << "opt-level = 0\n"
+        << "\n"
+        << "[toolchain]\n"
+        << "sfpp = \"1.0.3\"\n";
     pkg.close();
 
     // Create src/main.sfpp
     fs::create_directories(projDir / "src");
     std::ofstream mainFile(projDir / "src" / "main.sfpp");
     mainFile << "import std/io as io;\n\n"
-             << "fn main() {\n"
-             << "    io.Terminal.Out << \"Hello from " << projName << "!\\n\";\n"
-             << "}\n\n"
-             << "main();\n";
+              << "seq main() {\n"
+              << "    io.Terminal.Out(\"Hello from " << projName << "!\\n\");\n"
+              << "}\n\n"
+              << "main();\n";
     mainFile.close();
 
     // Create tests directory
     fs::create_directories(projDir / "tests");
     std::ofstream testFile(projDir / "tests" / "test_basic.sfpp");
     testFile << "import std/io as io;\n\n"
-             << "fn assert(cond, name) {\n"
-             << "    if (!cond) throw \"Test failed: \" + name;\n"
-             << "    io.Terminal.Out << \"PASS: \" << name << \"\\n\";\n"
-             << "}\n\n"
-             << "assert(1 + 1 == 2, \"Basic arithmetic\");\n";
+              << "seq assert(cond, name) {\n"
+              << "    if (!cond) throw \"Test failed: \" + name;\n"
+              << "    io.Terminal.Out(\"PASS: \" + name + \"\\n\");\n"
+              << "}\n\n"
+              << "assert(1 + 1 == 2, \"Basic arithmetic\");\n";
     testFile.close();
 
+    std::ofstream gitignoreFile(projDir / ".gitignore");
+    gitignoreFile << "# Build artifacts\n"
+                     << "/build/\n"
+                     << "*.exe\n"
+                     << "*.o\n"
+                     << "\n"
+                     << "# IDE\n"
+                     << ".vscode/\n"
+                     << ".idea/\n";
+    gitignoreFile.close();
+
+    std::ofstream sfppJsonFile(projDir / ".sfpp.json");
+    sfppJsonFile << "{\n"
+                    << "  \"name\": \"" << projName << "\",\n"
+                    << "  \"version\": \"0.1.0\",\n"
+                    << "  \"entry\": \"src/main.sfpp\",\n"
+                    << "  \"target\": \"native\",\n"
+                    << "  \"opt-level\": 0\n"
+                    << "}\n";
+    sfppJsonFile.close();
+
     std::cout << "[sfpm] Successfully initialized Sulfur++ project: " << projName << "\n"
+              << "       Manifest: sulfur.toml\n"
               << "       Entry point: src/main.sfpp\n"
               << "       To run: sfpm run\n";
     return 0;
@@ -200,7 +241,9 @@ static int initProject(const std::string& name) {
 static int runProject(const std::string& target) {
     std::string script = target;
     if (script.empty()) {
-        if (fs::exists("sfpm.json")) {
+        if (fs::exists("sulfur.toml")) {
+            script = "src/main.sfpp";
+        } else if (fs::exists("sfpm.json")) {
             script = "src/main.sfpp";
         } else if (fs::exists("main.sfpp")) {
             script = "main.sfpp";
@@ -209,12 +252,12 @@ static int runProject(const std::string& target) {
         } else if (fs::exists("main.spp")) {
             script = "main.spp";
         } else {
-            std::cerr << "[sfpm] No entry script specified and sfpm.json not found.\n";
+            std::cerr << "[sfpm] No entry script specified and sulfur.toml/sfpm.json not found.\n";
             return 1;
         }
     }
 
-    std::string cmd = getCombustCmd() + " " + script;
+    std::string cmd = getSfppCmd() + " " + script;
     return std::system(cmd.c_str());
 }
 
@@ -230,7 +273,7 @@ static int testProject() {
         auto ext = entry.path().extension();
         if (ext == ".sfpp" || ext == ".spp") {
             std::string file = entry.path().string();
-            std::string cmd = getCombustCmd() + " \"" + file + "\"";
+            std::string cmd = getSfppCmd() + " \"" + file + "\"";
             int res = std::system(cmd.c_str());
             if (res == 0) passed++;
             else failed++;
@@ -238,6 +281,103 @@ static int testProject() {
     }
     std::cout << "\n[sfpm] Results: " << passed << " passed, " << failed << " failed.\n";
     return (failed == 0) ? 0 : 1;
+}
+
+static int resolveDeps(const sulfur::toml::SulfurToml& toml) {
+    fs::path projectDir = fs::current_path();
+    std::cout << "[sfpm] Resolving dependencies from sulfur.toml...\n";
+
+    auto result = sulfur::resolver::resolve(toml, projectDir);
+
+    for (const auto& d : result.dependencies) {
+        std::cout << "[sfpm] resolved " << d.name << " (" << d.source << ")\n";
+        if (!d.version.empty()) std::cout << "        version: " << d.version << "\n";
+        std::cout << "        into:   " << d.resolvedPath.string() << "\n";
+    }
+    for (const auto& d : result.devDependencies) {
+        std::cout << "[sfpm] resolved " << d.name << " (" << d.source << ") [dev]\n";
+        if (!d.version.empty()) std::cout << "        version: " << d.version << "\n";
+        std::cout << "        into:   " << d.resolvedPath.string() << "\n";
+    }
+
+    if (!result.errors.empty()) {
+        std::cerr << "\n[sfpm] Dependency resolution encountered " << result.errors.size()
+                  << " issue(s):\n";
+        for (const auto& e : result.errors)
+            std::cerr << "  - " << e << "\n";
+    }
+
+    fs::path vendorDir = projectDir / "vendor";
+    int installed =
+        sulfur::resolver::installResolved(result.dependencies, projectDir, vendorDir, false) +
+        sulfur::resolver::installResolved(result.devDependencies, projectDir, vendorDir, true);
+    sulfur::resolver::updateBuildConfig(projectDir, result.dependencies, result.devDependencies);
+
+    std::cout << "[sfpm] Installed " << installed << " package(s) into "
+              << vendorDir.string() << "/\n";
+    std::cout << "[sfpm] Wrote sulfur.deps.toml\n";
+    return result.success ? 0 : 1;
+}
+
+static int buildProject() {
+    fs::path tomlPath = "sulfur.toml";
+    if (!fs::exists(tomlPath)) {
+        std::cerr << "[sfpm] No sulfur.toml found. Run 'sfpm init' first.\n";
+        return 1;
+    }
+
+    auto tomlOpt = sulfur::toml::parseFile(tomlPath.string());
+    if (!tomlOpt.has_value()) {
+        std::cerr << "[sfpm] Failed to parse sulfur.toml\n";
+        return 1;
+    }
+
+    const auto& toml = tomlOpt.value();
+    std::string projName = toml.package.name.empty() ? "app" : toml.package.name;
+    std::string entry = toml.build.entry.empty() ? "src/main.sfpp" : toml.build.entry;
+    std::string out = projName;
+
+    std::cout << "[sfpm] Building project: " << projName << "\n";
+    if (!toml.package.version.empty()) {
+        std::cout << "[sfpm] Version: " << toml.package.version << "\n";
+    }
+    std::cout << "[sfpm] Entry point: " << entry << "\n";
+    std::cout << "[sfpm] Target: " << toml.build.target << "\n";
+    if (toml.build.opt_level > 0) {
+        std::cout << "[sfpm] Optimization level: " << toml.build.opt_level << "\n";
+    }
+
+    // Resolve dependencies before building.
+    if (!toml.dependencies.empty() || !toml.dev_dependencies.empty()) {
+        std::cout << "[sfpm] Resolving build dependencies...\n";
+        if (resolveDeps(toml) != 0) {
+            std::cerr << "[sfpm] Dependency resolution failed; aborting build.\n";
+            return 1;
+        }
+    }
+
+    std::string cmdStr;
+#ifdef _WIN32
+    cmdStr = "combust.cmd --compile " + entry + " -o " + out;
+#else
+    cmdStr = "combust --compile " + entry + " -o " + out;
+#endif
+    if (toml.build.opt_level > 0) {
+#ifdef _WIN32
+        cmdStr += " -O" + std::to_string(toml.build.opt_level);
+#else
+        cmdStr += " -O" + std::to_string(toml.build.opt_level);
+#endif
+    }
+
+    std::cout << "[sfpm] Running: " << cmdStr << "\n";
+    int result = std::system(cmdStr.c_str());
+    if (result == 0) {
+        std::cout << "[sfpm] Build successful: " << out << "\n";
+    } else {
+        std::cerr << "[sfpm] Build failed (exit code " << result << ")\n";
+    }
+    return result;
 }
 
 int main(int argc, char* argv[]) {
@@ -281,18 +421,39 @@ int main(int argc, char* argv[]) {
         return runLint(target);
     }
     if (cmd == "install") {
-        std::cout << "[sfpm] Dependencies verified and up to date.\n";
-        return 0;
+        fs::path tomlPath = "sulfur.toml";
+        if (!fs::exists(tomlPath)) {
+            std::cout << "[sfpm] No sulfur.toml found, nothing to install.\n";
+            return 0;
+        }
+        auto tomlOpt = sulfur::toml::parseFile(tomlPath.string());
+        if (!tomlOpt.has_value()) {
+            std::cerr << "[sfpm] Failed to parse sulfur.toml\n";
+            return 1;
+        }
+        auto toml = tomlOpt.value();
+        std::string pkgArg = (argc >= 3) ? argv[2] : "";
+        if (!pkgArg.empty()) {
+            bool found = toml.dependencies.count(pkgArg) || toml.dev_dependencies.count(pkgArg);
+            if (!found) {
+                std::cerr << "[sfpm] Package '" << pkgArg << "' not found in sulfur.toml\n";
+                return 1;
+            }
+            // Resolve only the requested package (and whatever it needs).
+            sulfur::toml::SulfurToml filtered;
+            filtered.package = toml.package;
+            filtered.build = toml.build;
+            if (toml.dependencies.count(pkgArg))
+                filtered.dependencies[pkgArg] = toml.dependencies.at(pkgArg);
+            if (toml.dev_dependencies.count(pkgArg))
+                filtered.dev_dependencies[pkgArg] = toml.dev_dependencies.at(pkgArg);
+            std::cout << "[sfpm] Resolving single package: " << pkgArg << "\n";
+            return resolveDeps(filtered);
+        }
+        return resolveDeps(toml);
     }
     if (cmd == "build") {
-        std::string target = (argc >= 3) ? argv[2] : "src/main.sfpp";
-        std::string out = (argc >= 5 && std::string(argv[3]) == "-o") ? argv[4] : "app";
-#ifdef _WIN32
-        std::string cmdStr = "combust.cmd --compile " + target + " -o " + out;
-#else
-        std::string cmdStr = "combust --compile " + target + " -o " + out;
-#endif
-        return std::system(cmdStr.c_str());
+        return buildProject();
     }
 
     std::cerr << "[sfpm] Unknown command: " << cmd << "\n"

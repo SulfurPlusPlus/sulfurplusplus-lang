@@ -1,0 +1,61 @@
+// std/bit.sfpp
+// Sulfur++ bitwise / register manipulation toolkit.
+// Implemented in pure Sulfur++ using the native & | ~ operators plus integer
+// powers of two, so it works on every target without LLVM-specific shifts.
+// (Sulfur++ uses << / >> as stream operators, so shifts are expressed as
+//  multiply / divide by powers of two here.)
+
+export this as std/bit;
+
+// Integer power (base^exp) without relying on float pow().
+seq iPow(base, exp) {
+    dyn r = 1;
+    for (dyn i = 0; i < exp; i = i + 1) {
+        r = r * base;
+    }
+    return r;
+}
+
+seq and(a, b) {
+    return a & b;
+}
+
+seq or(a, b) {
+    return a | b;
+}
+
+seq not(a) {
+    return ~a;
+}
+
+// x ^ y via (a | b) & ~(a & b)
+seq xor(a, b) {
+    return (a | b) & ~(a & b);
+}
+
+// Left shift = multiply by 2^n
+seq shiftLeft(a, n) {
+    return a * iPow(2, n);
+}
+
+// Right shift = divide by 2^n
+seq shiftRight(a, n) {
+    return a / iPow(2, n);
+}
+
+// Keep only the bits set in `m`
+seq mask(a, m) {
+    return a & m;
+}
+
+seq setBit(a, i) {
+    return a | iPow(2, i);
+}
+
+seq clearBit(a, i) {
+    return a & ~iPow(2, i);
+}
+
+seq testBit(a, i) {
+    return (a & iPow(2, i)) != 0;
+}

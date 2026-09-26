@@ -4,7 +4,7 @@ import std/time as time;
 import std/json as json;
 import std/path as path;
 
-fn assert(cond, name) {
+seq assert(cond, name) {
     if (!cond) {
         io.Terminal.Out << "FAIL: " << name << "\n";
         throw "Assertion failed: " + name;
@@ -16,28 +16,28 @@ fn assert(cond, name) {
 assert(http.STATUS_OK == 200, "HTTP STATUS_OK is 200");
 assert(http.STATUS_NOT_FOUND == 404, "HTTP STATUS_NOT_FOUND is 404");
 
-var q = http.buildQuery({"search": "sulfur", "page": "1"});
+dyn q = http.buildQuery({"search": "sulfur", "page": "1"});
 assert(q == "search=sulfur&page=1" || q == "page=1&search=sulfur", "HTTP buildQuery");
 
 // 2. Time Module & Stopwatch
-var sw = new time.Stopwatch();
+dyn sw = new time.Stopwatch();
 time.delayMillis(20);
-var elapsed = sw.elapsedMillis();
+dyn elapsed = sw.elapsedMillis();
 assert(elapsed >= 15, "Stopwatch measured elapsed time >= 15ms");
 
 sw.reset();
-var resetElapsed = sw.elapsedMillis();
+dyn resetElapsed = sw.elapsedMillis();
 assert(resetElapsed < 10, "Stopwatch reset");
 
 // 3. JSON Module
-var user = {
+dyn user = {
     "name": "Antigravity",
     "version": 2,
     "active": true,
     "tags": ["lang", "compiler", "fast"]
 };
-var jsonStr = json.stringify(user);
-var parsedUser = json.parse(jsonStr);
+dyn jsonStr = json.stringify(user);
+dyn parsedUser = json.parse(jsonStr);
 assert(parsedUser["name"] == "Antigravity", "JSON roundtrip string");
 assert(parsedUser["version"] == 2, "JSON roundtrip int");
 assert(parsedUser["active"] == true, "JSON roundtrip bool");

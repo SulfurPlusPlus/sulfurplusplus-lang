@@ -33,7 +33,7 @@ Sulfur++ is a dynamically-typed, C++-backed scripting language designed for desk
 | Category | Keywords |
 |----------|----------|
 | **Variables** | `let`, `var`, `auto` |
-| **Functions** | `fn`, `return` |
+| **Functions** | `seq`, `return` |
 | **Control Flow** | `if`, `else`, `while`, `for`, `in`, `break`, `continue` |
 | **Types** | `class`, `struct`, `interface`, `new`, `delete` |
 | **Literals** | `null`, `true`, `false` |
@@ -99,9 +99,7 @@ Sulfur++ is a dynamically-typed, C++-backed scripting language designed for desk
 ### Type Annotations
 
 ```sfpp
-let x: int_64 = 42;
-var y: str = "hello";
-fn add(a: int_64, b: int_64): int_64 { return a + b; }
+int_64 x = 42;str y = "hello";seq add(a: int_64, b: int_64): int_64 { return a + b; }
 ```
 
 ### Generics
@@ -133,10 +131,10 @@ fn()?       // nullable function
 | `auto` | Mutable | Required | Dynamic typing, type changes allowed |
 
 ```sfpp
-let PI = 3.14159;              // immutable, inferred float_64
-let MAX: int_64 = 100;         // immutable, explicit type
-var counter = 0;               // mutable, inferred int_64
-auto dynamic = "text";         // mutable, dynamic type
+float PI = 3.14159;// immutable, inferred float_64
+int_64 MAX = 100;// immutable, explicit type
+int counter = 0;// mutable, inferred int_64
+str dynamic = "text";// mutable, dynamic type
 dynamic = 42;                  // now holds int_64
 dynamic = [1, 2, 3];           // now holds list
 ```
@@ -144,8 +142,8 @@ dynamic = [1, 2, 3];           // now holds list
 ### Destructuring
 
 ```sfpp
-let [a, b, c] = [1, 2, 3];
-let {name, age} = {"name": "John", "age": 30};
+dyn [a, b, c] = [1, 2, 3];
+dyn {name, age} = {"name": "John", "age": 30};
 ```
 
 ---
@@ -239,7 +237,7 @@ Patterns can be:
 ### Function Declaration
 
 ```sfpp
-fn name(param1: type1, param2: type2): returnType {
+seq name(param1: type1, param2: type2): returnType {
     // body
     return value;
 }
@@ -249,7 +247,7 @@ fn name(param1: type1, param2: type2): returnType {
 
 ```sfpp
 // Full syntax
-fn (a: int, b: int): int {
+seq (a: int, b: int): int {
     return a + b;
 }
 
@@ -260,12 +258,10 @@ fn (a: int, b: int): int {
 ### Function as Values
 
 ```sfpp
-var add = fn(a, b) { return a + b; };
-var result = add(3, 4);  // 7
+dyn add = seq(a, b) { return a + b; };dyn result = add(3, 4);// 7
 
 // Passing functions
-var ops = [add, fn(a,b){return a-b;}];
-```
+list ops = [add, seq(a,b){return a-b;}];```
 
 ### Pipeline Operator (`->`)
 
@@ -306,12 +302,12 @@ class ClassName : Interface1, Interface2 {
     ~1>cleanup;
     
     // Methods
-    fn methodName(param: type): returnType {
+    seq methodName(param: type): returnType {
         // body
     }
     
     // Constructor (init method)
-    fn init(param: type) {
+    seq init(param: type) {
         this.fieldName = param;
     }
 }
@@ -331,8 +327,8 @@ struct StructName {
 
 ```sfpp
 interface InterfaceName {
-    fn methodName(param: type): returnType;
-    fn otherMethod(): void;
+    seq methodName(param: type): returnType;
+    seq otherMethod(): void;
 }
 ```
 
@@ -340,11 +336,9 @@ interface InterfaceName {
 
 ```sfpp
 // Class (reference semantics)
-var obj = new ClassName(args);
-
+dyn obj = new ClassName(args);
 // Struct (value semantics)
-var s = StructName { field1: val1, field2: val2 };
-```
+dyn s = StructName { field1: val1, field2: val2 };```
 
 ### Field Access
 
@@ -392,25 +386,22 @@ try {
 
 ```sfpp
 throw "Something went wrong";
-throw TIO.E("Custom error message")
-    |> TIO.withCode("ERR_001")
-    |> TIO.withCategory("VALIDATION");
+throw { "message": "Custom error", "code": "ERR_001" };
 ```
 
-### Error Object Structure
+### Error Handling
 
-Errors are dicts with optional fields:
+Use `throw` with a string or dict. Catch with `try`/`catch`:
+
 ```sfpp
-{
-    "__type__": "TIO_Error",
-    "severity": "E" | "FE" | "W",  // Error, Fatal Error, Warning
-    "message": "description",
-    "code": "ERR_CODE",             // optional
-    "category": "CATEGORY",         // optional
-    "hint": "suggestion",           // optional
-    "context": any                  // optional
+try {
+    risky();
+} catch (e) {
+    Terminal.Err("Caught: " + e);
 }
 ```
+
+> **Note:** The `<<` stream syntax (`Terminal.Err << "text" << "\n"`) is **deprecated**. Use the new function-call syntax `Terminal.Err("text")` instead.
 
 ---
 
@@ -455,10 +446,8 @@ overwrite nativeFunction = replacementFunction;
 ```sfpp
 unsafe {
     // Direct memory/hardware access
-    var ptr = sys_memory_alloc(1024);
-    sys_memory_write(ptr, 42);
-    var val = sys_memory_read(ptr);
-    sys_memory_free(ptr);
+    dyn ptr = sys_memory_alloc(1024);    sys_memory_write(ptr, 42);
+    dyn val = sys_memory_read(ptr);    sys_memory_free(ptr);
 }
 ```
 
@@ -467,9 +456,8 @@ unsafe {
 ## Defer Statement
 
 ```sfpp
-fn example() {
-    var file = open("data.txt");
-    defer { close(file); }  // Runs when function exits (normal or error)
+seq example() {
+    dyn file = open("data.txt");    defer { close(file); }  // Runs when function exits (normal or error)
     
     process(file);
     // file automatically closed here
@@ -541,8 +529,8 @@ fn example() {
 | `?.` | Optional chaining |
 | `?` | Ternary condition |
 | `:` | Ternary else / Type annotation |
-| `<<` | Stream output |
-| `>>` | Stream input |
+| `<<` | Stream output (**deprecated** — use `Terminal.Out("text")` instead) |
+| `>>` | Stream input (**deprecated**) |
 | `~` | Destructor prefix |
 | `+N>` | Constructor order |
 | `~N>` | Destructor order |
@@ -573,8 +561,7 @@ fn example() {
 
 ```sfpp
 // Basic interpolation
-var name = "World";
-ps"Hello, {name}!";  // "Hello, World!"
+str name = "World";ps"Hello, {name}!";  // "Hello, World!"
 
 // Expression interpolation
 ps"2 + 2 = {2 + 2}";  // "2 + 2 = 4"
@@ -646,5 +633,7 @@ combust --compile script.sfpp -o myapp
 ```sfpp
 #!/usr/bin/env combust
 import std/io as io;
-io.Terminal.Out << "Hello from script!" << "\n";
+io.Terminal.Out("Hello from script!");
 ```
+
+> **Note:** The `<<` stream syntax (`io.Terminal.Out << "text" << "\n"`) is **deprecated**. Use the new function-call syntax `Terminal.Out("text")` instead. See [Migration Guide](MIGRATION_GUIDE.md) for details.

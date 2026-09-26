@@ -7,7 +7,7 @@
 #include <memory>
 #include "../include/lexer.hpp"
 #include "../include/parser.hpp"
-#include "../include/resolver.hpp"
+#include "../include/semantic/analyzer.hpp"
 #include "../include/interpreter.hpp"
 #include "../include/version.hpp"
 
@@ -43,8 +43,8 @@ public:
             auto toks = lex.tokenize();
             Parser parser(std::move(toks));
             ast_ = parser.parse();
-            Resolver resolver;
-            resolver.resolve(ast_);
+            SemanticAnalyzer sem;
+            sem.analyze(ast_, filename_);
         } catch (const std::exception& e) {
             std::cerr << "[Debugger Error] " << e.what() << "\n";
             return 1;

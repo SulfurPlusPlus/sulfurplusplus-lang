@@ -1,6 +1,6 @@
 import std/io as io;
 
-fn assert(cond, name) {
+seq assert(cond, name) {
     if (!cond) {
         io.Terminal.Out << "FAIL: " << name << "\n";
         throw "Assertion failed: " + name;
@@ -13,23 +13,22 @@ class Person {
     name;
     age;
 
-    +1>init;
-    fn init(n, a) {
+    seq Person(n, a) {
         this.name = n;
         this.age = a;
     }
 
-    fn greet() {
+    seq greet() {
         return "Hi, my name is " + this.name;
     }
 
-    fn birthday() {
+    seq birthday() {
         this.age = this.age + 1;
         return this.age;
     }
 }
 
-var p = new Person("Daffa", 22);
+dyn p = new Person("Daffa", 22);
 assert(p.name == "Daffa", "p.name == 'Daffa'");
 assert(p.age == 22, "p.age == 22");
 assert(p.greet() == "Hi, my name is Daffa", "p.greet()");
@@ -42,7 +41,7 @@ struct Point {
     y: int_32;
 }
 
-var pt = Point(10, 20);
+dyn pt = Point(10, 20);
 assert(pt.x == 10, "pt.x == 10");
 assert(pt.y == 20, "pt.y == 20");
 

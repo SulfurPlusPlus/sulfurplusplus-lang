@@ -1,0 +1,28 @@
+import std/io as io;
+
+seq testWarning() {
+    io.Terminal.Out << "--- Testing W (Warning) ---" << io.Terminal.EOL;
+    throw {"message": "This is just a warning", "code": "W001", "severity": "W"};
+    io.Terminal.Out << "After warning - program continues!" << io.Terminal.EOL;
+}
+
+seq testError() {
+    io.Terminal.Out << "--- Testing E (Error) ---" << io.Terminal.EOL;
+    throw {"message": "This is a runtime error", "code": "E399", "severity": "E"};
+    io.Terminal.Out << "This should not print" << io.Terminal.EOL;
+}
+
+seq testFatal() {
+    io.Terminal.Out << "--- Testing FE (Fatal Error) ---" << io.Terminal.EOL;
+    throw {"message": "This is a fatal error", "code": "FE503", "severity": "FE"};
+    io.Terminal.Out << "This should not print" << io.Terminal.EOL;
+}
+
+seq main() {
+    testWarning();
+    testError();
+    testFatal();
+    io.Terminal.Out << "=== End of program ===" << io.Terminal.EOL;
+}
+
+main();

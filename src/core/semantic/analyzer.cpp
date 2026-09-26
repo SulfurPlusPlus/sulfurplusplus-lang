@@ -1,6 +1,42 @@
 #include "semantic/analyzer.hpp"
 #include "error.hpp"
 #include <iostream>
+#include <unordered_set>
+#include <unordered_map>
+
+namespace {
+
+struct BorrowInfo {
+    int line;
+    bool isMutable;
+};
+
+bool isTerminalStreamExpr(const Expr& e) {
+    static const std::unordered_set<std::string> streamMembers = {
+        "Out", "out", "Err", "err", "Warn", "warn"
+    };
+    static const std::unordered_set<std::string> streamIdents = {
+        "stdout", "stderr", "stdwarn"
+    };
+
+    return std::visit([&](const auto& node) -> bool {
+        using T = std::decay_t<decltype(node)>;
+        if constexpr (std::is_same_v<T, MemberExpr>) {
+            return streamMembers.count(node.member) > 0;
+        } else if constexpr (std::is_same_v<T, IdentExpr>) {
+            return streamIdents.count(node.name) > 0;
+        } else if constexpr (std::is_same_v<T, BinaryExpr>) {
+            if (node.op == "<<") {
+                return isTerminalStreamExpr(*node.left);
+            }
+            return false;
+        } else {
+            return false;
+        }
+    }, e.data);
+}
+
+} // anonymous namespace
 
 SemanticAnalyzer::SemanticAnalyzer()
     : symTable_(), typeChecker_(symTable_) {}
@@ -49,6 +85,10 @@ bool SemanticAnalyzer::hasErrors() const {
 
 void SemanticAnalyzer::reportError(const std::string& message, int line, int col, const std::string& code, const std::string& hint) {
     diagnostics_.push_back({DiagnosticSeverity::ERROR, code, message, currentFilename_, line, col, 1, hint});
+}
+
+void SemanticAnalyzer::reportWarning(const std::string& message, int line, int col, const std::string& code, const std::string& hint) {
+    diagnostics_.push_back({DiagnosticSeverity::WARNING, code, message, currentFilename_, line, col, 1, hint});
 }
 
 void SemanticAnalyzer::reportTypeError(const std::string& message, int line, int col, const std::string& hint) {
@@ -108,6 +148,10 @@ void SemanticAnalyzer::visitBlock(const BlockStmt& stmt, ScopeKind kind, TypePtr
         if (s) visitStmt(*s);
     }
     symTable_.exitScope();
+    // Clear borrows for variables that go out of scope
+    // For minimal implementation, clear all borrows on block exit
+    // A more complete implementation would track scope depth per borrow
+    mutableBorrows_.clear();
 }
 
 void SemanticAnalyzer::visitVarDecl(const VarDeclStmt& stmt) {
@@ -121,8 +165,14 @@ void SemanticAnalyzer::visitVarDecl(const VarDeclStmt& stmt) {
         }
     }
 
-    TypePtr finalType = !declType->isAny() ? declType : (initType ? initType : makeAnyType());
-    bool isConst = (stmt.keyword == "let");
+    TypePtr finalType;
+    if (stmt.keyword == "dyn") {
+        // Dynamic variables always retain 'any' type to allow runtime type changes
+        finalType = makeAnyType();
+    } else {
+        finalType = !declType->isAny() ? declType : (initType ? initType : makeAnyType());
+    }
+    bool isConst = false;  // both "static" and "dyn" are mutable
     Symbol sym(stmt.name, finalType, isConst, stmt.line);
     sym.isInitialized = (stmt.initializer != nullptr);
 
@@ -139,7 +189,7 @@ void SemanticAnalyzer::visitFnDecl(const FnDeclStmt& stmt) {
     }
     TypePtr retType = parseTypeName(stmt.retType);
 
-    std::string scopeName = stmt.name.empty() ? "fn" : stmt.name;
+    std::string scopeName = stmt.name.empty() ? "seq" : stmt.name;
     symTable_.enterScope(scopeName, ScopeKind::Function, retType);
     for (size_t i = 0; i < stmt.params.size(); i++) {
         Symbol paramSym(stmt.params[i].first, paramTypes[i], false, stmt.line);
@@ -157,6 +207,7 @@ void SemanticAnalyzer::visitFnDecl(const FnDeclStmt& stmt) {
         }
     }
     symTable_.exitScope();
+    mutableBorrows_.clear();
 }
 
 void SemanticAnalyzer::visitClassDecl(const ClassDeclStmt& stmt) {
@@ -168,6 +219,7 @@ void SemanticAnalyzer::visitClassDecl(const ClassDeclStmt& stmt) {
         if (m) visitStmt(*m);
     }
     symTable_.exitScope();
+    mutableBorrows_.clear();
 }
 
 void SemanticAnalyzer::visitStructDecl(const StructDeclStmt& stmt) {
@@ -176,6 +228,7 @@ void SemanticAnalyzer::visitStructDecl(const StructDeclStmt& stmt) {
         symTable_.define(Symbol(f.first, parseTypeName(f.second), false, stmt.line));
     }
     symTable_.exitScope();
+    mutableBorrows_.clear();
 }
 
 void SemanticAnalyzer::visitIf(const IfStmt& stmt) {
@@ -189,6 +242,7 @@ void SemanticAnalyzer::visitWhile(const WhileStmt& stmt) {
     if (stmt.cond) visitExpr(*stmt.cond);
     if (stmt.body) visitStmt(*stmt.body);
     symTable_.exitScope();
+    mutableBorrows_.clear();
 }
 
 void SemanticAnalyzer::visitFor(const ForStmt& stmt) {
@@ -197,6 +251,7 @@ void SemanticAnalyzer::visitFor(const ForStmt& stmt) {
     symTable_.define(Symbol(stmt.var, makeAnyType(), false, stmt.line));
     if (stmt.body) visitStmt(*stmt.body);
     symTable_.exitScope();
+    mutableBorrows_.clear();
 }
 
 void SemanticAnalyzer::visitForCStyle(const ForCStyleStmt& stmt) {
@@ -206,6 +261,7 @@ void SemanticAnalyzer::visitForCStyle(const ForCStyleStmt& stmt) {
     if (stmt.post) visitExpr(*stmt.post);
     if (stmt.body) visitStmt(*stmt.body);
     symTable_.exitScope();
+    mutableBorrows_.clear();
 }
 
 void SemanticAnalyzer::visitReturn(const ReturnStmt& stmt) {
@@ -251,6 +307,7 @@ void SemanticAnalyzer::visitTryCatch(const TryCatchStmt& stmt) {
         symTable_.define(Symbol(stmt.catchVar, makeDictType(makeStringType(), makeAnyType()), false, stmt.line));
         visitStmt(*stmt.catchBody);
         symTable_.exitScope();
+        mutableBorrows_.clear();
     }
     if (stmt.finallyBody) visitStmt(*stmt.finallyBody);
 }
@@ -258,7 +315,8 @@ void SemanticAnalyzer::visitTryCatch(const TryCatchStmt& stmt) {
 void SemanticAnalyzer::visitMatch(const MatchStmt& stmt) {
     if (stmt.value) visitExpr(*stmt.value);
     for (const auto& c : stmt.cases) {
-        if (c.pattern) visitExpr(*c.pattern);
+        for (const auto& p : c.patterns)
+            if (p) visitExpr(*p);
         if (c.body) visitStmt(*c.body);
     }
 }
@@ -293,6 +351,12 @@ TypePtr SemanticAnalyzer::visitExpr(const Expr& expr) {
             return sym->type ? sym->type : makeAnyType();
         }
         else if constexpr (std::is_same_v<T, BinaryExpr>) {
+            if (node.op == "<<" && isTerminalStreamExpr(*node.left)) {
+                reportWarning(
+                    "Stream operator << is deprecated. Use Terminal.Out(\"text\") instead.",
+                    node.line, 1, "W_DEPRECATED",
+                    "Replace 'io.Terminal.Out << \"text\" << io.Terminal.EOL' with 'Terminal.Out(\"text\")'.");
+            }
             TypePtr leftType = visitExpr(*node.left);
             TypePtr rightType = visitExpr(*node.right);
             auto result = evaluateBinaryOp(node.op, leftType, rightType, node.line);
@@ -358,6 +422,25 @@ TypePtr SemanticAnalyzer::visitExpr(const Expr& expr) {
             TypePtr elseType = visitExpr(*node.elseExpr);
             if (thenType->equals(elseType)) return thenType;
             return makeAnyType();
+        }
+        else if constexpr (std::is_same_v<T, AddrOfExpr>) {
+            // Borrow checking: track mutable borrows
+            if (auto* id = std::get_if<IdentExpr>(&node.operand->data)) {
+                const std::string& varName = id->name;
+                auto it = mutableBorrows_.find(varName);
+                if (it != mutableBorrows_.end()) {
+                    reportError(
+                        "cannot borrow `" + varName + "` as mutable more than once at a time",
+                        node.line, 1, "E_BORROW_401",
+                        "First mutable borrow occurred at line " + std::to_string(it->second.line) +
+                        ". Mutable borrows must be exclusive."
+                    );
+                } else {
+                    mutableBorrows_[varName] = {node.line, true};
+                }
+            }
+            TypePtr targetType = visitExpr(*node.operand);
+            return makePointerType(targetType);
         }
         else {
             return typeChecker_.inferExpression(expr);

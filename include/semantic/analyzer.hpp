@@ -9,6 +9,11 @@
 #include "semantic/symbol_table.hpp"
 #include "semantic/type_checker.hpp"
 
+struct BorrowInfo {
+    int line;
+    bool isMutable;
+};
+
 class SemanticAnalyzer {
 public:
     SemanticAnalyzer();
@@ -27,6 +32,7 @@ private:
     TypeChecker typeChecker_;
     std::string currentFilename_;
     std::vector<Diagnostic> diagnostics_;
+    std::unordered_map<std::string, BorrowInfo> mutableBorrows_; // Track mutable borrows
 
     void visitStmt(const Stmt& stmt);
     void visitBlock(const BlockStmt& stmt, ScopeKind kind = ScopeKind::Block, TypePtr fnRetType = nullptr);
@@ -52,5 +58,6 @@ private:
     TypePtr visitExpr(const Expr& expr);
 
     void reportError(const std::string& message, int line, int col = 1, const std::string& code = "E_SEMANTIC_400", const std::string& hint = "");
+    void reportWarning(const std::string& message, int line, int col = 1, const std::string& code = "W_DEPRECATED", const std::string& hint = "");
     void reportTypeError(const std::string& message, int line, int col = 1, const std::string& hint = "");
 };

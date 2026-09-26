@@ -1,0 +1,80 @@
+import std/io as io;
+
+seq assert(cond, name) {
+    if (!cond) {
+        io.Terminal.Out << "FAIL: " << name << "\n";
+        throw "Assertion failed: " + name;
+    }
+    io.Terminal.Out << "PASS: " << name << "\n";
+}
+
+// --- List destructuring (dyn syntax) ---
+dyn [a, b, c] = [1, 2, 3];
+assert(a == 1, "list destructure a == 1");
+assert(b == 2, "list destructure b == 2");
+assert(c == 3, "list destructure c == 3");
+
+// --- List destructuring (destructure keyword) ---
+destructure [d, e, f] = [10, 20, 30];
+assert(d == 10, "keyword destructure d == 10");
+assert(e == 20, "keyword destructure e == 20");
+assert(f == 30, "keyword destructure f == 30");
+
+// --- List destructuring with defaults ---
+dyn [x, y, z = 10] = [1, 2];
+assert(x == 1, "list default x == 1");
+assert(y == 2, "list default y == 2");
+assert(z == 10, "list default z == 10");
+
+// --- List destructuring: fewer bindings than elements ---
+dyn [p, q] = [100, 200, 300];
+assert(p == 100, "list short p == 100");
+assert(q == 200, "list short q == 200");
+
+// --- List destructuring: more bindings than elements uses default ---
+dyn [m, n, o = 99] = [7];
+assert(m == 7, "list over m == 7");
+assert(n == null, "list over n == null");
+assert(o == 99, "list over o == 99");
+
+// --- Dict destructuring (dyn syntax) ---
+dyn person = {"name": "Alice", "age": 30};
+dyn {name, age} = person;
+assert(name == "Alice", "dict destructure name == Alice");
+assert(age == 30, "dict destructure age == 30");
+
+// --- Dict destructuring (destructure keyword) ---
+destructure {city, country} = {"city": "Tokyo", "country": "Japan"};
+assert(city == "Tokyo", "dict keyword city == Tokyo");
+assert(country == "Japan", "dict keyword country == Japan");
+
+// --- Dict destructuring with key:name mapping ---
+dyn info = {"title": "Engineer", "level": 5};
+dyn {title: role, level: lvl} = info;
+assert(role == "Engineer", "dict key:name role == Engineer");
+assert(lvl == 5, "dict key:name lvl == 5");
+
+// --- Dict destructuring with defaults for missing keys ---
+dyn {missing = "default", age2 = 0} = person;
+assert(missing == "default", "dict default missing == default");
+assert(age2 == 0, "dict default age2 == 0");
+
+// --- Nested list destructuring ---
+dyn [inner, _] = [[1, 2], 3];
+assert(inner[0] == 1, "nested list destructure inner[0] == 1");
+assert(inner[1] == 2, "nested list destructure inner[1] == 2");
+
+// --- Destructuring in a function ---
+seq getPair() {
+    return [42, 99];
+}
+dyn [val1, val2] = getPair();
+assert(val1 == 42, "function return destructure val1 == 42");
+assert(val2 == 99, "function return destructure val2 == 99");
+
+// --- Destructuring with expressions in defaults ---
+dyn [base, step = 2 + 3] = [100];
+assert(base == 100, "expr default base == 100");
+assert(step == 5, "expr default step == 5");
+
+io.Terminal.Out << "All destructuring tests passed!\n";

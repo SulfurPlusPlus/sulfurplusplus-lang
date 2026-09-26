@@ -5,6 +5,8 @@
 #include <chrono>
 #include <thread>
 #include <filesystem>
+#include <cstdlib>
+#include <cctype>
 #include "../include/lexer.hpp"
 #include "../include/parser.hpp"
 #include "../include/resolver.hpp"
@@ -131,6 +133,158 @@ static void runREPL(bool debug, bool jit) {
     }
 }
 
+static int runInit(const std::string& name) {
+    std::string defaultName = name.empty() ? "sulfur_project" : name;
+    try {
+        Interpreter interp(false, false);
+        interp.injectBuiltinsIntoGlobal();
+
+        if (!defaultName.empty()) {
+            interp.registerVirtualFile("/emulated/sfpp/init-name", defaultName);
+        }
+
+        auto script = interp.readVirtualFile("/emulated/sfpp/run-init.sfpp");
+        if (!script.has_value()) {
+            std::cerr << "\033[31;1mError: Embedded init script not found.\033[0m\n";
+            return 1;
+        }
+
+        Lexer lex(*script, "/emulated/sfpp/run-init.sfpp");
+        auto tokens = lex.tokenize();
+        Parser par(std::move(tokens));
+        auto stmts = par.parse();
+
+        SemanticAnalyzer sem;
+        sem.analyze(stmts, "/emulated/sfpp/run-init.sfpp");
+        for (const auto& d : sem.getDiagnostics()) {
+            DiagnosticEngine::render(d, std::cerr, true);
+        }
+
+        interp.run(stmts, "/emulated/sfpp/run-init.sfpp");
+
+        auto readVfs = [&](const std::string& path) -> std::string {
+            auto content = interp.readVirtualFile(path);
+            if (!content.has_value()) {
+                throw std::runtime_error("Init script did not produce virtual config: " + path);
+            }
+            return *content;
+        };
+
+        std::string projName = readVfs("/emulated/sfpp/init-name");
+        std::string projDir = readVfs("/emulated/sfpp/init-dir");
+        std::string target = readVfs("/emulated/sfpp/init-target");
+        std::string flashStr = readVfs("/emulated/sfpp/init-flash");
+        std::string optStr = readVfs("/emulated/sfpp/init-opt");
+        std::string gitStr = readVfs("/emulated/sfpp/init-git");
+
+        bool initGit = (gitStr == "true");
+        bool enableFlash = (flashStr == "true");
+        int optLevel = 0;
+        try { optLevel = std::stoi(optStr); } catch (...) {}
+
+        if (projDir.empty()) projDir = "./" + projName;
+
+        std::filesystem::path projPath(projDir);
+        std::filesystem::create_directories(projPath);
+        std::filesystem::path pkgFile = projPath / "sulfur.toml";
+        if (std::filesystem::exists(pkgFile)) {
+            std::cerr << "[sfpp] Project already initialized: sulfur.toml exists.\n";
+            return 1;
+        }
+
+        std::ofstream pkg(pkgFile);
+        pkg << "# Sulfur++ Project Manifest\n"
+            << "# See https://docs.sulfur.dev/package-format for full reference.\n"
+            << "\n"
+            << "[package]\n"
+            << "name = \"" << projName << "\"\n"
+            << "version = \"0.1.0\"\n"
+            << "edition = \"2026\"\n"
+            << "description = \"A Sulfur++ project\"\n"
+            << "license = \"MIT\"\n"
+            << "\n"
+            << "[dependencies]\n"
+            << "\n"
+            << "[dev-dependencies]\n"
+            << "\n"
+            << "[features]\n"
+            << "default = []\n"
+            << "\n"
+            << "[build]\n"
+            << "entry = \"src/main.sfpp\"\n"
+            << "target = \"" << target << "\"\n"
+            << "opt-level = " << optLevel << "\n"
+            << (enableFlash ? "unsafe = true\n" : "")
+            << "\n"
+            << "[toolchain]\n"
+            << "sfpp = \"1.0.3\"\n";
+        pkg.close();
+
+        std::filesystem::create_directories(projPath / "src");
+        std::ofstream mainFile(projPath / "src" / "main.sfpp");
+        mainFile << "import std/io as io;\n\n"
+                 << "seq main() {\n"
+                 << "    io.Terminal.Out(\"Hello from " << projName << "!\\n\");\n"
+                 << "}\n\n"
+                 << "main();\n";
+        mainFile.close();
+
+        std::filesystem::create_directories(projPath / "tests");
+        std::ofstream testFile(projPath / "tests" / "test_basic.sfpp");
+        testFile << "import std/io as io;\n\n"
+                 << "seq assert(cond, name) {\n"
+                 << "    if (!cond) throw \"Test failed: \" + name;\n"
+                 << "    io.Terminal.Out(\"PASS: \" + name + \"\\n\");\n"
+                 << "}\n\n"
+                 << "assert(1 + 1 == 2, \"Basic arithmetic\");\n";
+        testFile.close();
+
+        std::ofstream gitignoreFile(projPath / ".gitignore");
+        gitignoreFile << "# Build artifacts\n"
+                         << "/build/\n"
+                         << "*.exe\n"
+                         << "*.o\n"
+                         << "\n"
+                         << "# IDE\n"
+                         << ".vscode/\n"
+                         << ".idea/\n";
+        gitignoreFile.close();
+
+        std::ofstream sfppJsonFile(projPath / ".sfpp.json");
+        sfppJsonFile << "{\n"
+                        << "  \"name\": \"" << projName << "\",\n"
+                        << "  \"version\": \"0.1.0\",\n"
+                        << "  \"entry\": \"src/main.sfpp\",\n"
+                        << "  \"target\": \"" << target << "\",\n"
+                        << "  \"opt-level\": " << optLevel << ",\n"
+                        << "  \"unsafe\": " << (enableFlash ? "true" : "false") << ",\n"
+                        << "  \"git\": " << (initGit ? "true" : "false") << "\n"
+                        << "}\n";
+        sfppJsonFile.close();
+
+        if (initGit) {
+            std::string gitInit = "git init \"" + projPath.string() + "\"";
+            int rc = std::system(gitInit.c_str());
+            if (rc != 0) {
+                std::cerr << "[sfpp] Warning: git init failed.\n";
+            }
+        }
+
+        std::cout << "[sfpp] Successfully initialized Sulfur++ project: " << projName << "\n"
+                  << "       Manifest: " << pkgFile.u8string() << "\n"
+                  << "       Entry point: src/main.sfpp\n"
+                  << "       Target: " << target << "\n"
+                  << "       Optimization: " << optLevel << "\n"
+                  << (enableFlash ? "       Flash after build: enabled\n" : "")
+                  << (initGit ? "       Git repository: initialized\n" : "")
+                  << "       To run: sfpm run\n";
+        return 0;
+    } catch (std::exception& e) {
+        std::cerr << "\033[31;1mError: " << e.what() << "\033[0m\n";
+        return 1;
+    }
+}
+
 static int runFile(const std::string& filename, bool debug, bool watch, bool jit) {
     auto runOnce = [&](const std::string& filename, bool debug, bool watch, bool jit) -> int {
         std::string absPath = filename;
@@ -157,6 +311,10 @@ static int runFile(const std::string& filename, bool debug, bool watch, bool jit
 
             SemanticAnalyzer sem;
             sem.analyze(stmts, filename);
+
+            for (const auto& d : sem.getDiagnostics()) {
+                DiagnosticEngine::render(d, std::cerr, true);
+            }
 
             if (debug) {
                 std::cerr << "\n[DEBUG] Symbol Table & Scope Hierarchy:\n" << sem.dumpSymbols() << "\n";
@@ -222,8 +380,11 @@ int main(int argc, char* argv[]) {
     bool compile = false;
     bool jit = false;
     bool emitIr = false;
+    bool repl = false;
+    bool init = false;
     std::string filename;
     std::string outputPath;
+    std::string initName;
 
     for (int i = 1; i < argc; i++) {
         std::string arg = argv[i];
@@ -232,6 +393,8 @@ int main(int argc, char* argv[]) {
         else if (arg == "--compile" || arg == "-c") compile = true;
         else if (arg == "--jit" || arg == "-j") jit = true;
         else if (arg == "--emit-ir") emitIr = true;
+        else if (arg == "--repl") repl = true;
+        else if (arg == "--init") init = true;
         else if (arg == "-o" && i + 1 < argc) {
             outputPath = argv[++i];
         }
@@ -255,12 +418,27 @@ int main(int argc, char* argv[]) {
                 "    -j, --jit        Force Just-In-Time (JIT) compilation for all functions\n"
                 "        --emit-ir    Emit Sulfur-IR (intermediate representation) and exit\n"
                 "    -v, --version    Print version information\n"
-                "    -h, --help       Print this help message\n";
+                "    -h, --help       Print this help message\n"
+                "    --repl           Start an interactive REPL session\n"
+                "    --init [name]    Initialize a new Sulfur++ project using embedded prompts\n";
             return 0;
         }
         else if (arg[0] != '-') {
-            filename = arg;
+            if (init) {
+                initName = arg;
+            } else {
+                filename = arg;
+            }
         }
+    }
+
+    if (init) {
+        return runInit(initName);
+    }
+
+    if (repl) {
+        runREPL(debug, jit);
+        return 0;
     }
 
     if (filename.empty() && !compile) {

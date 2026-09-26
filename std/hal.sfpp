@@ -1,52 +1,152 @@
 // std/hal.sfpp
 // Sulfur++ Hardware Abstraction Layer
-// Provides an easy interface for GPIO, PWM, and other embedded hardware.
+// Unified, board-agnostic API for GPIO, I2C, SPI, UART and PWM.
+// On a dev PC the protocol backends are simulated; on embedded targets the
+// interpreter provides the real register-level implementation.
 
 export this as std/hal;
+import std/ffi;
 
-// Import native sys functions if needed (assuming they are already registered in the interpreter)
-// We use 'unsafe' to access low-level native functions safely through this module.
+seq _b(name) {
+    return ffi.builtin(name);
+}
 
-// Constants for GPIO modes
-let OUTPUT = 1;
-let INPUT = 0;
+// --- Native hardware functions (accessed via ffi.builtin) ---
+// iot_gpio_mode, iot_gpio_write, iot_gpio_read, iot_i2c_*, iot_spi_*,
+// iot_uart_*, iot_pwm_* are loaded via ffi.builtin in method bodies below.
 
-// Constants for Digital levels
-let HIGH = 1;
-let LOW = 0;
+// "Enums" as module-level dicts (Python-like access: hal.PinMode.Output)
+dyn PinMode = {"Input": 0, "Output": 1, "InputPullup": 2};
+dyn State = {"Low": 0, "High": 1};
+dyn Protocol = {"I2C": 0, "SPI": 1, "UART": 2};
 
-// Helper class for GPIO
+// --- Unified GPIO API ---
 class Pin {
     pinNumber;
+    mode_;
 
-    +1>init;
-    fn init(pin) {
+    seq Pin(pin) {
         this.pinNumber = pin;
+        this.mode_ = PinMode.Input;
     }
 
-    fn mode(m) {
-        unsafe {
-            iot_gpio_mode(this.pinNumber, m);
-        }
-        return this; // Enable chaining
+    seq mode(m = PinMode.Output) {
+        _b("iot_gpio_mode")(this.pinNumber, m);
+        this.mode_ = m;
+        return this; // chaining
     }
 
-    fn write(val) {
-        unsafe {
-            iot_gpio_write(this.pinNumber, val);
-        }
+    seq write(state) {
+        _b("iot_gpio_write")(this.pinNumber, state);
     }
 
-    fn read() {
-        var val = 0;
-        unsafe {
-            val = iot_gpio_read(this.pinNumber);
-        }
-        return val;
+    seq read() {
+        return _b("iot_gpio_read")(this.pinNumber);
+    }
+
+    seq toggle() {
+        _b("iot_gpio_write")(this.pinNumber, State.High - _b("iot_gpio_read")(this.pinNumber));
     }
 }
 
-// Function to easily create a new pin instance
-fn createPin(pin) {
+// Factory that mirrors the brief's `hal.GPIO(13, hal.PinMode.Output)`
+seq GPIO(pin, mode = PinMode.Output) {
+    dyn p = new Pin(pin);
+    if (mode != null) {
+        p.mode(mode);
+    }
+    return p;
+}
+
+// --- I2C ---
+class I2CBus {
+    busId;
+
+    seq I2CBus(busId = 0) {
+        this.busId = busId;
+        _b("iot_i2c_init")(busId, -1, -1);
+    }
+
+    seq writeRegister(address, reg, data) {
+        _b("iot_i2c_write_register")(this.busId, address, reg, data);
+    }
+
+    seq readRegister(address, reg) {
+        return _b("iot_i2c_read_register")(this.busId, address, reg);
+    }
+
+    seq write(address, data) {
+        _b("iot_i2c_write")(this.busId, address, data);
+    }
+
+    seq read(address, len) {
+        return _b("iot_i2c_read")(this.busId, address, len);
+    }
+}
+
+seq I2C(bus_id = 0) {
+    return new I2CBus(bus_id);
+}
+
+// --- SPI ---
+class SPIBus {
+    busId;
+
+    seq SPIBus(busId = 0) {
+        this.busId = busId;
+        _b("iot_spi_init")(busId, -1, -1, -1);
+    }
+
+    seq transfer(data) {
+        return _b("iot_spi_transfer")(this.busId, data);
+    }
+}
+
+seq SPI(bus_id = 0) {
+    return new SPIBus(bus_id);
+}
+
+// --- UART ---
+class UARTBus {
+    busId;
+
+    seq UARTBus(busId = 0, baud = 9600) {
+        this.busId = busId;
+        _b("iot_uart_init")(busId, baud);
+    }
+
+    seq write(data) {
+        _b("iot_uart_write")(this.busId, data);
+    }
+
+    seq read(len = 64) {
+        return _b("iot_uart_read")(this.busId, len);
+    }
+}
+
+seq UART(bus_id = 0, baud = 9600) {
+    return new UARTBus(bus_id, baud);
+}
+
+// --- PWM (bonus, matches "PWM" mention in the brief) ---
+class PWM {
+    pin;
+
+    seq PWM(pin, freq = 1000) {
+        this.pin = pin;
+        _b("iot_pwm_init")(pin, freq);
+    }
+
+    seq duty(percent) {
+        _b("iot_pwm_write")(this.pin, percent);
+    }
+}
+
+seq PWM_out(pin, freq = 1000) {
+    return new PWM(pin, freq);
+}
+
+// Deprecated alias kept for backward compatibility.
+seq createPin(pin) {
     return new Pin(pin);
 }

@@ -10,13 +10,10 @@ Sulfur++ membedakan mutabilitas secara tegas:
 
 1. **`let`**: Immutable (konstanta lokal; tidak dapat diassign ulang).
    ```sfpp
-   let name: str = "Lutfi";
-   let age: int_64 = 21;
-   ```
+   str name = "Lutfi";   int_64 age = 21;   ```
 2. **`var`**: Mutable (variabel yang nilainya dapat diubah).
    ```sfpp
-   var counter: int_64 = 0;
-   counter = counter + 1;
+   int_64 counter = 0;   counter = counter + 1;
    ```
 3. **`const`**: Compile-time constant (nilai harus dapat dievaluasi saat kompilasi).
    ```sfpp
@@ -105,9 +102,8 @@ match user {
 Pernyataan `defer` menjadwalkan eksekusi pembersihan tepat saat blok/fungsi saat ini keluar (LIFO order):
 
 ```sfpp
-fn process() {
-    let file = open("data.txt");
-    defer {
+seq process() {
+    dyn file = open("data.txt");    defer {
         file.close();
     }
     // Lakukan pemrosesan file...

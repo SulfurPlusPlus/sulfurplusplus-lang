@@ -1,7 +1,12 @@
 // std/regex.sfpp
 export this as std/regex;
+import std/ffi;
 
-expose "regex_match"   as match;
-expose "regex_search"  as search;
-expose "regex_replace" as replace;
-expose "regex_findall" as findAll;
+seq _b(name) {
+    return ffi.builtin(name);
+}
+
+dyn isMatch = _b("regex_match");
+dyn search = _b("regex_search");
+dyn replace = _b("regex_replace");
+dyn findAll = _b("regex_findall");

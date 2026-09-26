@@ -92,7 +92,7 @@
         },
         {
           "name": "keyword.declaration.sfpp",
-          "match": "\\b(let|var|auto|fn|class|struct|interface|import|as|export|expose|unsafe|new|delete)\\b"
+          "match": "\\b(dyn|seq|class|struct|interface|import|as|export|expose|unsafe|new|delete)\\b"
         },
         {
           "name": "variable.language.this.sfpp",

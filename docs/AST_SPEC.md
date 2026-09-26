@@ -52,7 +52,7 @@ AST (Abstract Syntax Tree) adalah struktur data pohon yang dihasilkan oleh Parse
 ## 3. Statement Nodes (`Stmt`)
 
 * **`VarDeclStmt`**: Deklarasi Variabel (`let`/`var`/`const x: Type = expr`)
-* **`FnDeclStmt`**: Deklarasi Fungsi (`fn name(params) -> Type { body }`)
+* **`FnDeclStmt`**: Deklarasi Fungsi (`seq name(params) -> Type { body }`)
 * **`BlockStmt`**: Blok Pernyataan (`{ stmt1; stmt2; }`)
 * **`IfStmt`**: Percabangan Kondisional (`if condition { thenBlock } else { elseBlock }`)
 * **`WhileStmt`**: Perulangan While (`while condition { body }`)

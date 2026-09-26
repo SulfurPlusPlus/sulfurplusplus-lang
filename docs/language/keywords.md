@@ -11,7 +11,7 @@ This document lists all reserved keywords in Sulfur++ v0.1 as implemented in `sr
 | `let` | `TokenType::LET` | Variable Declaration | Immutable variable binding (enforced in semantic pass) |
 | `var` | `TokenType::VAR` | Variable Declaration | Mutable variable declaration |
 | `auto` | `TokenType::AUTO` | Variable Declaration / Type | Inferred type variable declaration |
-| `fn` | `TokenType::FN` | Functions & Lambdas | Function, method, or anonymous lambda declaration |
+| `seq` | `TokenType::SEQ` | Functions & Lambdas | Function, method, or anonymous lambda declaration |
 | `return` | `TokenType::RETURN` | Control Flow | Return from a function body |
 | `class` | `TokenType::CLASS` | OOP | Class definition |
 | `struct` | `TokenType::STRUCT` | OOP / Value Type | Struct definition |

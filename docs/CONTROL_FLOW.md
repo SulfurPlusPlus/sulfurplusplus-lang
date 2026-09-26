@@ -10,8 +10,7 @@ Kondisi pada `if` tidak mewajibkan tanda kurung `()`, membuat sintaksis lebih be
 
 ### 1.1 `if` Sederhana
 ```sfpp
-let age: int = 20;
-
+int age = 20;
 if age >= 18 {
     println("Adult");
 }
@@ -36,7 +35,7 @@ if age >= 21 {
 Menjalankan blok kode selama kondisi bernilai `true`:
 
 ```sfpp
-let mut count: int = 0;
+int count = 0;
 
 while count < 5 {
     println(count);
@@ -48,7 +47,7 @@ while count < 5 {
 Mengiterasi elemen dalam list atau range:
 
 ```sfpp
-let fruits: [string] = ["Apple", "Banana", "Cherry"];
+list<str> fruits = ["Apple", "Banana", "Cherry"];
 
 for fruit in fruits {
     println(fruit);
@@ -74,8 +73,7 @@ for let i = 0; i < 10; i++ {
 `match` menyediakan percabangan ekspresi yang aman dan deklaratif:
 
 ```sfpp
-let code: int = 200;
-
+int code = 200;
 match code {
     200 => println("OK"),
     404 => println("Not Found"),

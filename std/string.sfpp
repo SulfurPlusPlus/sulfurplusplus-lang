@@ -1,25 +1,30 @@
 // std/string.sfpp
 export this as std/string;
+import std/ffi;
+
+seq _b(name) {
+    return ffi.builtin(name);
+}
 
 // String manipulation — all backed by native builtins
 
-expose "str_trim" as trim;        // trim(s) -> str
-expose "str_trimleft" as trimLeft;    // trimLeft(s) -> str
-expose "str_trimright" as trimRight;   // trimRight(s) -> str
-expose "str_upper" as toUpper;       // toUpper(s) -> str
-expose "str_lower" as toLower;       // toLower(s) -> str
-expose "str_startswith" as startsWith;  // startsWith(s, prefix) -> bool
-expose "str_endswith" as endsWith;    // endsWith(s, suffix) -> bool
-expose "str_contains" as contains;    // contains(s, sub) -> bool
-expose "str_replace" as replace;     // replace(s, from, to) -> str
-expose "str_split" as split;       // split(s, delim) -> list
-expose "str_join" as join;        // join(list, delim) -> str
-expose "str_repeat" as repeat;      // repeat(s, n) -> str
-expose "str_indexof" as indexOf;     // indexOf(s, sub) -> int (-1 if not found)
-expose "str_slice" as slice;       // slice(s, start, end?) -> str
-expose "str_padleft" as padLeft;     // padLeft(s, width, char?) -> str
-expose "str_padright" as padRight;    // padRight(s, width, char?) -> str
-expose "str_reverse" as reverse;     // reverse(s) -> str
-expose "str_isdigit" as isDigit;     // isDigit(s) -> bool
-expose "str_isalpha" as isAlpha;     // isAlpha(s) -> bool
-expose "str_isalphanum" as isAlphaNum;  // isAlphaNum(s) -> bool
+dyn trim = _b("str_trim");        // trim(s) -> str
+dyn trimLeft = _b("str_trimleft");    // trimLeft(s) -> str
+dyn trimRight = _b("str_trimright");   // trimRight(s) -> str
+dyn toUpper = _b("str_upper");       // toUpper(s) -> str
+dyn toLower = _b("str_lower");       // toLower(s) -> str
+dyn startsWith = _b("str_startswith");  // startsWith(s, prefix) -> bool
+dyn endsWith = _b("str_endswith");    // endsWith(s, suffix) -> bool
+dyn contains = _b("str_contains");    // contains(s, sub) -> bool
+dyn replace = _b("str_replace");     // replace(s, from, to) -> str
+dyn split = _b("str_split");       // split(s, delim) -> list
+dyn join = _b("str_join");        // join(list, delim) -> str
+dyn repeat = _b("str_repeat");      // repeat(s, n) -> str
+dyn indexOf = _b("str_indexof");     // indexOf(s, sub) -> int (-1 if not found)
+dyn slice = _b("str_slice");       // slice(s, start, end?) -> str
+dyn padLeft = _b("str_padleft");     // padLeft(s, width, char?) -> str
+dyn padRight = _b("str_padright");    // padRight(s, width, char?) -> str
+dyn reverse = _b("str_reverse");     // reverse(s) -> str
+dyn isDigit = _b("str_isdigit");     // isDigit(s) -> bool
+dyn isAlpha = _b("str_isalpha");     // isAlpha(s) -> bool
+dyn isAlphaNum = _b("str_isalphanum");  // isAlphaNum(s) -> bool

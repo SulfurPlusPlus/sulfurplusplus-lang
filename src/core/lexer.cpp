@@ -4,11 +4,8 @@
 #include <unordered_map>
 
 static const std::unordered_map<std::string, TokenType> KEYWORDS = {
-    {"let",       TokenType::LET},
-    {"var",       TokenType::VAR},
-    {"auto",      TokenType::AUTO},
-    // {"dyn",       TokenType::DYN}, // removed dynamic keyword, using auto for dynamic typing
-    {"fn",        TokenType::FN},
+    {"seq",       TokenType::SEQ},
+    {"dyn",       TokenType::DYN},
     {"return",    TokenType::RETURN},
     {"class",     TokenType::CLASS},
     {"struct",    TokenType::STRUCT},
@@ -38,6 +35,7 @@ static const std::unordered_map<std::string, TokenType> KEYWORDS = {
     {"new",       TokenType::NEW},
     {"delete",    TokenType::DELETE},
     {"match",     TokenType::MATCH},
+    {"destructure", TokenType::DESTRUCTURE},
     {"int_8",     TokenType::TYPE_INT8},
     {"int_16",    TokenType::TYPE_INT16},
     {"int_32",    TokenType::TYPE_INT32},
@@ -332,19 +330,8 @@ std::vector<Token> Lexer::tokenize() {
 
         switch(c) {
             case '+':
-                // Check for +N> lifecycle pattern
-                if (std::isdigit(peek())) {
-                    std::string num;
-                    while (std::isdigit(peek())) num += advance();
-                    if (peek() == '>') {
-                        advance();
-                        tokens.push_back(Token(TokenType::CONSTRUCTOR_ORDER, num, startLine, startCol));
-                    } else {
-                        // Just a plus followed by number
-                        tokens.push_back(Token(TokenType::PLUS, "+", startLine, startCol));
-                        tokens.push_back(Token(TokenType::INT_LIT, num, startLine, startCol));
-                    }
-                } else if (match('=')) {
+                // Plus or +=
+                if (match('=')) {
                     tokens.push_back(Token(TokenType::PLUS_ASSIGN, "+=", startLine, startCol));
                 } else {
                     tokens.push_back(Token(TokenType::PLUS, "+", startLine, startCol));
@@ -436,19 +423,8 @@ std::vector<Token> Lexer::tokenize() {
                 }
                 break;
             case '~':
-                // Check for ~N> lifecycle destructor
-                if (std::isdigit(peek())) {
-                    std::string num;
-                    while (std::isdigit(peek())) num += advance();
-                    if (peek() == '>') {
-                        advance();
-                        tokens.push_back(Token(TokenType::DESTRUCTOR_ORDER, num, startLine, startCol));
-                    } else {
-                        tokens.push_back(Token(TokenType::TILDE, "~", startLine, startCol));
-                    }
-                } else {
-                    tokens.push_back(Token(TokenType::TILDE, "~", startLine, startCol));
-                }
+                // Tilde (used for destructor syntax: seq ~ClassName())
+                tokens.push_back(Token(TokenType::TILDE, "~", startLine, startCol));
                 break;
             case '(':  tokens.push_back(Token(TokenType::LPAREN,   "(", startLine, startCol)); break;
             case ')':  tokens.push_back(Token(TokenType::RPAREN,   ")", startLine, startCol)); break;
@@ -465,7 +441,13 @@ std::vector<Token> Lexer::tokenize() {
                 }
                 break;
             case ',':  tokens.push_back(Token(TokenType::COMMA,    ",", startLine, startCol)); break;
-            case '.':  tokens.push_back(Token(TokenType::DOT,      ".", startLine, startCol)); break;
+            case '.':
+                if (match('.')) {
+                    tokens.push_back(Token(TokenType::RANGE, "..", startLine, startCol));
+                } else {
+                    tokens.push_back(Token(TokenType::DOT, ".", startLine, startCol));
+                }
+                break;
             case '@':  tokens.push_back(Token(TokenType::AT,       "@", startLine, startCol)); break;
             case '^':  tokens.push_back(Token(TokenType::BIT_XOR,  "^", startLine, startCol)); break;
             default:

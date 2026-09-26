@@ -1,0 +1,28 @@
+import std/io as io;
+import std/hal as hal;
+import std/time as time;
+import std/task as task;
+
+io.Terminal.Out << "=== Sulfur++ HAL / IoT Demo ===\n";
+
+// Blink an LED (simulated on host; real on ESP32/Arduino/Pico)
+dyn led = hal.GPIO(13, hal.PinMode.Output);
+for (dyn i = 0; i < 5; i = i + 1) {
+    led.write(hal.State.High);
+    time.sleepMs(100);
+    led.write(hal.State.Low);
+    time.sleepMs(100);
+}
+io.Terminal.Out << "Blinked 5 times.\n";
+
+// Read a fictional I2C sensor (simulated register backend on host)
+dyn sensor = hal.I2C(bus_id: 0);
+sensor.writeRegister(address: 0x68, reg: 0x3B, data: 0x01);
+dyn raw = sensor.readRegister(address: 0x68, reg: 0x3B);
+io.Terminal.Out << "Sensor raw value: " << raw << "\n";
+
+// Cooperative background task (no heavy C++ threads)
+task.every(500, seq() {
+    io.Terminal.Out << "heartbeat\n";
+});
+io.Terminal.Out << "Scheduled heartbeat task (call task.loop() to run).\n";

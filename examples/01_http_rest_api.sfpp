@@ -7,15 +7,17 @@ io.Terminal.Out << "=== Sulfur++ HTTP Client Demo ===\n";
 
 // Mengambil data publik dari REST API
 try {
-    var client = new http.Client();
-    var res = client.get("https://httpbin.org/get");
+    // Use http.get() free function (not Client class)
+    dyn res = http.get("https://httpbin.org/get");
     
-    io.Terminal.Out << "Status: " << res.status << "\n";
-    io.Terminal.Out << "Response OK: " << res.ok << "\n";
+    io.Terminal.Out << "Response received\n";
+    io.Terminal.Out << "Response OK: " << (res != null) << "\n";
     
-    var data = json.parse(res.body);
-    io.Terminal.Out << "Origin IP: " << data["origin"] << "\n";
-    io.Terminal.Out << "User-Agent: " << data["headers"]["User-Agent"] << "\n";
+    if (res["body"] != null) {
+        dyn data = json.parse(res["body"]);
+        io.Terminal.Out << "Origin IP: " << data["origin"] << "\n";
+        io.Terminal.Out << "User-Agent: " << data["headers"]["User-Agent"] << "\n";
+    }
 } catch (e) {
     io.Terminal.Out << "Catatan: Koneksi internet diperlukan untuk request live (" << e["message"] << ")\n";
 }

@@ -66,9 +66,8 @@ Sulfur++ enforces strict variable mutability based on the declaration keyword:
 ## 5. Closure & Lambda Scoping
 
 ```sfpp
-fn makeCounter() {
-    var count = 0;
-    return fn() {
+seq makeCounter() {
+    int count = 0;    return seq() {
         count += 1;
         return count;
     };

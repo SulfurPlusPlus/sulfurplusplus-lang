@@ -1,0 +1,60 @@
+// Example: Object manipulation and class behavior in Sulfur++
+import std/io as io;
+
+class Person {
+    name;
+    age;
+
+    seq Person(n, a) {
+        this.name = n;
+        this.age = a;
+    }
+    
+    seq greet() {
+        io.Terminal.Out << "Hello, I'm " << this.name << " and I'm " << this.age << " years old." << io.Terminal.EOL;
+    }
+    
+    seq haveBirthday() {
+        this.age = this.age + 1;
+        io.Terminal.Out << this.name << " is now " << this.age << " years old!" << io.Terminal.EOL;
+    }
+}
+
+seq main() {
+    io.Terminal.Out << "=== Sulfur++ Class Behavior Tests ===" << io.Terminal.EOL;
+
+    // --- Class instance tests ---
+    io.Terminal.Out << "--- Class Tests ---" << io.Terminal.EOL;
+
+    dyn p = new Person("Alice", 30);
+    p.greet();
+    
+    // Modify class instance (allowed - classes are mutable)
+    p.name = "Bob";
+    p.haveBirthday();
+    
+    // --- Multiple instances ---
+    io.Terminal.Out << "--- Multiple Instances ---" << io.Terminal.EOL;
+    
+    dyn people = [
+        new Person("Charlie", 25),
+        new Person("Diana", 35),
+        new Person("Eve", 28)
+    ];
+    
+    for (person in people) {
+        person.greet();
+    }
+    
+    // --- Field access and modification ---
+    io.Terminal.Out << "--- Field Access ---" << io.Terminal.EOL;
+    
+    dyn first = people[0];
+    io.Terminal.Out << "First person: " << first.name << ", age " << first.age << io.Terminal.EOL;
+    first.age = 26;
+    io.Terminal.Out << "After birthday: " << first.name << ", age " << first.age << io.Terminal.EOL;
+
+    io.Terminal.Out << "=== All tests passed! ===" << io.Terminal.EOL;
+}
+
+main();

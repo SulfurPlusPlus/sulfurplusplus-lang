@@ -64,7 +64,7 @@ set_target_properties(mymodule PROPERTIES
 ```sfpp
 import mymodule as m;
 
-var result = m.my_add(10, 20);  // 30
+dyn result = m.my_add(10, 20);// 30
 ```
 
 ## Module Loading

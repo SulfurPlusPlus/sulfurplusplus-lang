@@ -69,6 +69,8 @@ The pipeline operator `|>` sits between unary (above) and postfix (below). This 
 ### Stream Operators
 `<<` and `>>` are parsed at shift level (level 10). In the expression `io.Terminal.Out << "text" << value`, this chains as left-associative binary expressions producing `BinaryExpr` nodes with op `"<<"`.
 
+> **⚠️ Deprecation Notice:** The `<<` and `>>` stream operators are **deprecated** and will be removed in a future version. Use the new function-call syntax `Terminal.Out("text")` and `Terminal.In()` instead. See [Migration Guide](../../MIGRATION_GUIDE.md) for details.
+
 ### Address-of and Dereference
 `&` and `*` in unary prefix position create `AddrOfExpr` and `DerefExpr` nodes respectively, distinct from their binary meanings (bitwise AND, multiplication).
 

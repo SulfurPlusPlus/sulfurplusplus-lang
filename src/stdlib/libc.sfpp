@@ -1,0 +1,75 @@
+// std/libc.sfpp
+// C Standard Library bindings via FFI.
+// Like all stdlib modules, this uses std/ffi (ffi.builtin) for native bindings.
+// No glue C++ source required.
+
+export this as std/libc;
+import std/ffi as ffi;
+
+// Try common C library paths across platforms.
+seq _loadLibc() {
+    dyn candidates = [
+        "libc.so.6",
+        "libc.so",
+        "/lib/x86_64-linux-gnu/libc.so.6",
+        "libSystem.dylib",
+        "msvcrt.dll"
+    ];
+    dyn i = 0;
+    while (i < candidates.length()) {
+        try {
+            return ffi.load(candidates[i]);
+        } catch (e) {
+            // try next candidate
+        }
+        i = i + 1;
+    }
+    throw "Cannot load C library";
+}
+
+dyn _libc = _loadLibc();
+
+// --- Environment ---
+
+// Get an environment variable (wraps C getenv).
+// Returns the env var value as a string, or empty string if not set.
+seq getenv(name) {
+    return ffi.callStr(_libc.sym("getenv"), [name]);
+}
+
+// --- Process control ---
+
+// Execute a shell command (wraps C system).
+// The interpreter auto-converts string args to const char*.
+seq system(cmd) {
+    return ffi.callInt(_libc.sym("system"), [cmd]);
+}
+
+// Terminate the process immediately (wraps C exit).
+seq exit(code) {
+    ffi.callVoid(_libc.sym("exit"), [code]);
+}
+
+// Abort the process (wraps C abort).
+seq abort() {
+    ffi.callVoid(_libc.sym("abort"), []);
+}
+
+// --- String operations ---
+
+// Get the length of a C string (wraps C strlen).
+seq strlen(s) {
+    return ffi.callInt(_libc.sym("strlen"), [s]);
+}
+
+// --- Memory operations ---
+
+// Allocate memory (wraps C malloc).
+seq malloc(size) {
+    return ffi.callRaw(_libc.sym("malloc"), [size]);
+}
+
+// Free memory (wraps C free).
+seq free(p) {
+    ffi.callVoid(_libc.sym("free"), [p]);
+}

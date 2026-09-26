@@ -3,66 +3,128 @@ export this as std/ffi;
 class Library {
     handle;
 
-    +1>init;
-    fn init(h) {
+    seq Library(h) {
         this.handle = h;
     }
 
-    fn sym(name) {
+    seq sym(name) {
         return ffi_dlsym(this.handle, name);
     }
 
-    fn call(name, args, retType) {
-        var func = ffi_dlsym(this.handle, name);
+    seq call(name, args, retType) {
+        dyn func = ffi_dlsym(this.handle, name);
         return ffi_call(func, args, retType);
     }
 
-    fn close() {
+    seq close() {
         ffi_dlclose(this.handle);
     }
 }
 
-fn load(path) {
-    var handle = ffi_dlopen(path);
+// ffi.builtin — lookup any native built-in by name.
+// Returns a callable (FunctionValue) so other stdlib modules can call
+// native functions without using the `expose` keyword directly.
+seq builtin(name) {
+    return ffi_builtin(name);
+}
+
+seq load(path) {
+    dyn handle = ffi_dlopen(path);
     return new Library(handle);
 }
 
-fn callInt(func, args) {
+// Load a shared library by C header name.
+// Given "DHT.h", tries common library naming patterns: libDHT.so, DHT.so, etc.
+// Also searches standard system library paths and falls back to libc for
+// standard C headers (stdio, stdlib, string, math, etc.).
+// Returns a Library whose symbols can be resolved via sym()/call().
+seq loadHeader(headerPath) {
+    dyn name = headerPath;
+    if (name.endsWith(".h")) {
+        name = name.slice(0, name.length() - 2);
+    }
+    dyn candidates = [
+        "lib" + name + ".so",
+        name + ".so",
+        "./lib" + name + ".so",
+        "./" + name + ".so"
+    ];
+    // Standard system library paths
+    dyn systemPaths = [
+        "/lib/x86_64-linux-gnu/",
+        "/usr/lib/x86_64-linux-gnu/",
+        "/lib/",
+        "/usr/lib/",
+        "/usr/local/lib/"
+    ];
+    dyn p = 0;
+    while (p < systemPaths.length()) {
+        dyn prefix = systemPaths[p];
+        candidates.append(prefix + "lib" + name + ".so");
+        candidates.append(prefix + name + ".so");
+        p = p + 1;
+    }
+    // For standard C headers, try libc as fallback
+    dyn stdHeaders = ["stdio", "stdlib", "string", "math", "ctype", "time", "errno"];
+    dyn s = 0;
+    while (s < stdHeaders.length()) {
+        if (name == stdHeaders[s]) {
+            candidates.append("libc.so.6");
+            candidates.append("/lib/x86_64-linux-gnu/libc.so.6");
+            candidates.append("/usr/lib/x86_64-linux-gnu/libc.so.6");
+            candidates.append("libc.so");
+            break;
+        }
+        s = s + 1;
+    }
+    dyn i = 0;
+    while (i < candidates.length()) {
+        try {
+            return load(candidates[i]);
+        } catch (e) {
+            // Try next candidate
+        }
+        i = i + 1;
+    }
+    throw "Could not load library for header: " + headerPath;
+}
+
+seq callInt(func, args) {
     return ffi_call(func, args, "int");
 }
 
-fn callFloat(func, args) {
+seq callFloat(func, args) {
     return ffi_call(func, args, "float");
 }
 
-fn callVoid(func, args) {
+seq callVoid(func, args) {
     return ffi_call(func, args, "void");
 }
 
-fn callStr(func, args) {
+seq callStr(func, args) {
     return ffi_call(func, args, "str");
 }
 
-fn callRaw(func, args) {
+seq callRaw(func, args) {
     return ffi_call(func, args, "ptr");
 }
 
-fn memRead(address, offset) {
+seq memRead(address, offset) {
     return ffi_mem_read(address, offset);
 }
 
-fn memWrite(address, offset, value) {
+seq memWrite(address, offset, value) {
     ffi_mem_write(address, offset, value);
 }
 
-fn strRead(address) {
+seq strRead(address) {
     return ffi_str_read(address);
 }
 
-fn strWrite(address, offset, value) {
+seq strWrite(address, offset, value) {
     ffi_str_write(address, offset, value);
 }
 
-fn sizeof(typeName) {
+seq sizeof(typeName) {
     return ffi_sizeof(typeName);
 }

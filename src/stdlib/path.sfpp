@@ -1,9 +1,14 @@
 // std/path.sfpp
 export this as std/path;
+import std/ffi;
 
-expose "path_join"     as join;
-expose "path_basename" as basename;
-expose "path_dirname"  as dirname;
-expose "path_ext"      as ext;
-expose "path_exists"   as exists;
-expose "path_isabs"    as isAbsolute;
+seq _b(name) {
+    return ffi.builtin(name);
+}
+
+dyn join = _b("path_join");
+dyn basename = _b("path_basename");
+dyn dirname = _b("path_dirname");
+dyn ext = _b("path_ext");
+dyn exists = _b("path_exists");
+dyn isAbsolute = _b("path_isabs");

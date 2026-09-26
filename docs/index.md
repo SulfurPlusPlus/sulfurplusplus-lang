@@ -36,7 +36,7 @@ cmake .. && cmake --build . --config Release
 #!/usr/bin/env combust
 import std/io as io;
 
-io.Terminal.Out << "Hello, Sulfur++!" << io.Terminal.EOL;
+io.Terminal.Out("Hello, Sulfur++!");
 ```
 
 ### Run
@@ -128,8 +128,8 @@ io.Terminal.Out << "Hello, Sulfur++!" << io.Terminal.EOL;
 
 | Module | Purpose | Key Exports |
 |--------|---------|-------------|
-| `std/builtin` | Core builtins | `delay`, `len`, `range`, `typeOf`, `Terminal`, `TIO` |
-| `std/io` | File I/O | `readFile`, `writeFile`, `listDir`, `mkdir` |
+| `std/builtin` | Core builtins | `delay`, `len`, `range`, `typeOf`, `Terminal` |
+| `std/io` | File I/O & terminal | `readFile`, `writeFile`, `listDir`, `mkdir`, `Terminal` |
 | `std/sys` | System/hardware | `GPIO`, `WiFiManager`, `exec`, `Pointer` |
 | `std/collections` | List/dict/set ops | `map`, `filter`, `reduce`, `sort`, `keys` |
 | `std/math` | Math & complex | `sin`, `cos`, `sqrt`, `complex`, `matrix_*` |
@@ -143,7 +143,11 @@ io.Terminal.Out << "Hello, Sulfur++!" << io.Terminal.EOL;
 | `std/runtime` | Runtime info | `Runtime.uptimeMillis()`, `getEngineName()` |
 | `std/science` | Physical constants | `C`, `G`, `H`, `K`, `NA`, `R` |
 | `std/alias` | Alias system | `Alias.create(pattern, expansion)` |
-| `std/ffi` | Foreign Function Interface | `load`, `callInt`, `memRead`, `sizeof` |
+| `std/ffi` | Foreign Function Interface | `load`, `loadHeader`, `callInt`, `memRead`, `sizeof` |
+| `std/fs` | Filesystem operations | `read`, `write`, `exists`, `listDir`, `mkdir` |
+| `std/vfs` | Virtual filesystem (in-RAM) | `write`, `read`, `exists`, `list`, `flush` |
+| `std/libc` | C stdlib via FFI | `getenv`, `system`, `strlen`, `malloc`, `free` |
+| `std/ctype` | Character classification via FFI | `isalpha`, `isdigit`, `toUpper`, `toLower` |
 
 ---
 
@@ -169,22 +173,17 @@ RUNTIME_VERSION, SULFUR_VERSION, COMBUST_VERSION, BUILD_MODE, DEBUG_MODE
 ## Error System
 
 ```sfpp
-// Throw structured errors
-throw TIO.E("message")
-    |> TIO.withCode("ERR_001")
-    |> TIO.withCategory("NETWORK")
-    |> TIO.withHint("Check connection")
-    |> TIO.withContext({port: 8080});
+// Throw simple errors
+throw "Connection failed (NETWORK:CONN_001) — Check connection";
 
 // Catch
 try { risky() }
 catch (e) {
-    // e is dict with: __type__, severity, message, code, category, hint, context
-    io.Terminal.Err << "Caught: " << e["message"] << "\n";
+    Terminal.Err("Caught: " + e);
 }
 ```
 
-**Severities:** `E` (Error), `FE` (Fatal Error), `W` (Warning)
+**Throw:** `throw "message"` or `throw errorValue`
 
 ---
 

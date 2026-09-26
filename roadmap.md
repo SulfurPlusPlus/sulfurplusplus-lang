@@ -57,10 +57,15 @@
 - `std/sys`: System hardware, network, and OS process management
 - `std/builtin`: Core language builtins, time, and math utilities
 - `std/collections`: Utilities for lists, dicts, and sets
-- `std/math`: Advanced mathematical operations and complex constructors
+- `std/math`: Advanced mathematical operations, complex constructors, `map`/`clamp`/`lerp`/`degrees`/`radians`
 - `std/matrix`: Linear algebra engine
 - `std/string`: String manipulation
 - `std/json`: JSON parsing and serialization
+- `std/time`: High-resolution timing, `sleep`/`sleepMs`/`Stopwatch`
+- `std/hal`: Hardware Abstraction Layer — `GPIO`, `PinMode`, `State`, `I2C`, `SPI`, `UART`, `PWM` (simulated on host, real on embedded)
+- `std/task`: Lightweight cooperative scheduler (`after`/`every`/`loop`/`clear`)
+- `std/bit`: Bitwise / register toolkit (`and`/`or`/`xor`/`not`/`shiftLeft`/`shiftRight`/`mask`/`setBit`/`clearBit`/`testBit`)
+- Language: Python-like named arguments + default parameters (`fn f(a, b = 10, c = 20)`, `f(b: 5, a: 1)`)
 
 ## Incomplete / Remaining Work
 
@@ -76,3 +81,23 @@
 - Linker scripts for ESP32/AVR embedded targets (`esp32.ld`)
 - Startup code (`crt0`) for embedded targets
 - Auto-detect serial port for flashing
+
+## Proposed / Not yet scheduled
+
+These are strategic differentiators for Sulfur++ (the "Python ease + C++ speed" pitch).
+They are not part of the current std-library work.
+
+### Hybrid Execution Mode (Interpreted + AOT)
+- Dev/debug builds run Interpreted + JIT for an instant feedback loop (no build wait).
+- Deploy builds compile to a small, standalone AOT native binary (LLVM/`@jit` / AOT path).
+
+### Native Embedded Device REPL & Live-Reloading
+- Because Sulfur++ is interpreted, push code to ESP32/Arduino over Serial/WiFi and hot-reload
+  in milliseconds without re-flashing the firmware (vs. 10-30s full reflash in C++).
+
+### Direct C++ Interop (Zero-Boilerplate)
+- Let the interpreter read and call C++ functions / `.h` headers directly (no CTypes/Cython glue).
+
+### Built-In Battery-Included Package Manager
+- `sulfur install <package>` like `pip` / `npm`; resolves and links interpreted/JIT libraries
+  without hand-written CMake/Makefiles.

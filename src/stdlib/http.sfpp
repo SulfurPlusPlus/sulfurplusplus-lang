@@ -2,29 +2,34 @@
 // HTTP Client and Utilities module
 
 export this as std/http;
+import std/ffi;
 
-expose "http_request" as http_request;
+seq _b(name) {
+    return ffi.builtin(name);
+}
+
+dyn http_request = _b("http_request");
 import std/json as json;
 
 // Status code constants
-let STATUS_OK = 200;
-let STATUS_CREATED = 201;
-let STATUS_ACCEPTED = 202;
-let STATUS_NO_CONTENT = 204;
-let STATUS_BAD_REQUEST = 400;
-let STATUS_UNAUTHORIZED = 401;
-let STATUS_FORBIDDEN = 403;
-let STATUS_NOT_FOUND = 404;
-let STATUS_INTERNAL_ERROR = 500;
+dyn STATUS_OK = 200;
+dyn STATUS_CREATED = 201;
+dyn STATUS_ACCEPTED = 202;
+dyn STATUS_NO_CONTENT = 204;
+dyn STATUS_BAD_REQUEST = 400;
+dyn STATUS_UNAUTHORIZED = 401;
+dyn STATUS_FORBIDDEN = 403;
+dyn STATUS_NOT_FOUND = 404;
+dyn STATUS_INTERNAL_ERROR = 500;
 
-fn get(url, options) {
-    var opts = options ?? {};
+seq get(url, options) {
+    dyn opts = options ?? {};
     opts["method"] = "GET";
     return http_request(url, opts);
 }
 
-fn post(url, body, options) {
-    var opts = options ?? {};
+seq post(url, body, options) {
+    dyn opts = options ?? {};
     opts["method"] = "POST";
     if (body != null) {
         opts["body"] = body;
@@ -32,8 +37,8 @@ fn post(url, body, options) {
     return http_request(url, opts);
 }
 
-fn put(url, body, options) {
-    var opts = options ?? {};
+seq put(url, body, options) {
+    dyn opts = options ?? {};
     opts["method"] = "PUT";
     if (body != null) {
         opts["body"] = body;
@@ -41,14 +46,14 @@ fn put(url, body, options) {
     return http_request(url, opts);
 }
 
-fn http_delete(url, options) {
-    var opts = options ?? {};
+seq http_delete(url, options) {
+    dyn opts = options ?? {};
     opts["method"] = "DELETE";
     return http_request(url, opts);
 }
 
-fn patch(url, body, options) {
-    var opts = options ?? {};
+seq patch(url, body, options) {
+    dyn opts = options ?? {};
     opts["method"] = "PATCH";
     if (body != null) {
         opts["body"] = body;
@@ -57,21 +62,21 @@ fn patch(url, body, options) {
 }
 
 // JSON shortcuts
-fn getJson(url, options) {
-    var resp = get(url, options);
+seq getJson(url, options) {
+    dyn resp = get(url, options);
     if (resp["body"] != null) {
         resp["data"] = json.parse(resp["body"]);
     }
     return resp;
 }
 
-fn postJson(url, data, options) {
-    var opts = options ?? {};
-    var headers = opts["headers"] ?? {};
+seq postJson(url, data, options) {
+    dyn opts = options ?? {};
+    dyn headers = opts["headers"] ?? {};
     headers["Content-Type"] = "application/json";
     opts["headers"] = headers;
-    var jsonBody = json.stringify(data);
-    var resp = post(url, jsonBody, opts);
+    dyn jsonBody = json.stringify(data);
+    dyn resp = post(url, jsonBody, opts);
     if (resp["body"] != null) {
         resp["data"] = json.parse(resp["body"]);
     }
@@ -79,12 +84,12 @@ fn postJson(url, data, options) {
 }
 
 // Query Parameter builder
-fn buildQuery(params) {
+seq buildQuery(params) {
     if (params == null) { return ""; }
-    var parts = [];
+    dyn parts = [];
     for (key in params) {
-        var val = params[key];
+        dyn val = params[key];
         parts.push(key + "=" + val);
     }
     return parts.join("&");
-}
+}

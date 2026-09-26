@@ -1,526 +1,410 @@
-#include "../include/resolver.hpp"
+#include "resolver.hpp"
 #include <iostream>
+#include <fstream>
+#include <cstdlib>
+#include <set>
+#include <algorithm>
 
-Resolver::Resolver() {
-    // Populate standard global identifiers and builtins
-    globals_ = {
-        "len", "typeOf", "toStr", "toInt", "toFloat", "toComplex", "toBool",
-        "print", "println", "eprint", "eprintln", "sleep", "time", "clock",
-        "math_sqrt", "math_sin", "math_cos", "math_tan", "math_abs", "math_floor",
-        "math_ceil", "math_log", "math_exp", "math_pow", "math_complex",
-        "http_get", "http_post", "http_put", "http_delete", "http_request",
-        "crypto_sha256", "crypto_base64_encode", "crypto_base64_decode",
-        "crypto_hex_encode", "crypto_hex_decode",
-        "regex_match", "regex_search", "regex_replace", "regex_findall",
-        "path_join", "path_basename", "path_dirname", "path_ext", "path_exists", "path_isabs",
-        "Terminal", "TIO", "io_readfile", "io_writefile", "io_appendfile",
-        "io_fileexists", "io_deletefile", "io_readlines", "io_writelines",
-        "io_cwd", "io_listdir", "io_isdir", "io_isfile", "io_mkdir",
-        "sys_exec", "sys_platform", "sys_arch", "sys_env", "sys_setenv",
-        "json_parse", "json_stringify", "json_pretty"
+namespace sulfur::resolver {
+
+namespace fs = std::filesystem;
+
+namespace {
+
+fs::path cacheDir() {
+    const char* home = std::getenv("HOME");
+    if (!home) home = std::getenv("USERPROFILE");
+    if (home) return fs::path(home) / ".sfpm" / "registry";
+    return fs::current_path() / ".sfpm" / "registry";
+}
+
+// Maps a manifest dependency key (e.g. "asep_json") to the registry / vendor
+// path form described in docs/PACKAGE_FORMAT.md ("@asep/json").
+std::string pkgPath(const std::string& name) {
+    const auto pos = name.find('_');
+    if (pos != std::string::npos && pos > 0 && pos + 1 < name.size()) {
+        return "@" + name.substr(0, pos) + "/" + name.substr(pos + 1);
+    }
+    return name;
+}
+
+// True if `child` is lexically contained within `parent` (avoids copying a
+// directory into itself).
+bool isInside(const fs::path& child, const fs::path& parent) {
+    std::error_code ec;
+    fs::path rel = fs::relative(child, parent, ec);
+    if (ec || rel.empty()) return false;
+    std::string r = rel.string();
+    return r != "." && r.find("..") != 0;
+}
+
+// Resolved concrete version that a path dependency ships (from its own manifest).
+struct VersionBinding {
+    std::string version;
+    fs::path manifestDir;
+};
+
+VersionBinding readPathVersion(const fs::path& src) {
+    VersionBinding binding;
+    fs::path manifest = src / "sulfur.toml";
+    if (fs::exists(manifest)) {
+        auto toml = sulfur::toml::parseFile(manifest.string());
+        if (toml && !toml->package.version.empty()) {
+            binding.version = toml->package.version;
+        }
+        binding.manifestDir = src;
+    }
+    return binding;
+}
+
+// Resolve a registry/git dependency from the local cache (~/.sfpm/registry).
+// Returns the resolved version string and cache path, or empty strings if not
+// cached.
+struct CacheHit {
+    std::string version;
+    fs::path cachePath;
+    bool found = false;
+};
+
+CacheHit lookupCache(const fs::path& regBase, const std::string& ppath,
+                     const std::string& requirement, const std::string& fixedRef) {
+    CacheHit hit;
+    fs::path pkgCache = regBase / ppath;
+    std::error_code ec;
+    if (!fs::exists(pkgCache, ec)) return hit;
+
+    if (!fixedRef.empty()) {
+        // git dep pinned to a ref (tag/rev): cache dir is keyed by the ref.
+        fs::path refCache = pkgCache / fixedRef;
+        if (fs::exists(refCache)) {
+            hit.version = fixedRef;
+            hit.cachePath = refCache;
+            hit.found = true;
+        }
+        return hit;
+    }
+
+    // Registry dep: enumerate cached version dirs and pick the highest that
+    // satisfies the requirement.
+    sulfur::semver::Requirement req;
+    bool haveReq = false;
+    if (!requirement.empty()) {
+        auto rp = sulfur::semver::Requirement::parse(requirement);
+        if (rp) { req = *rp; haveReq = true; }
+    }
+
+    std::optional<sulfur::semver::Version> best;
+    std::string bestVer;
+    for (auto& entry : fs::directory_iterator(pkgCache, ec)) {
+        if (ec || !entry.is_directory(ec)) continue;
+        std::string cand = entry.path().filename().string();
+        auto vp = sulfur::semver::Version::parse(cand);
+        if (!vp) continue;
+        if (!haveReq || req.matches(*vp)) {
+            if (!best || sulfur::semver::compare(*vp, *best) > 0) {
+                best = *vp;
+                bestVer = cand;
+            }
+        }
+    }
+    if (best) {
+        hit.version = bestVer;
+        hit.cachePath = pkgCache / bestVer;
+        hit.found = true;
+    }
+    return hit;
+}
+
+} // namespace
+
+// Version-conflict support ---------------------------------------------------
+
+namespace {
+
+struct Interval {
+    std::optional<sulfur::semver::Version> lo;
+    bool loInc = true;
+    std::optional<sulfur::semver::Version> hi;
+    bool hiInc = true;
+};
+
+Interval toInterval(const sulfur::semver::Requirement& r) {
+    using K = sulfur::semver::Requirement::Kind;
+    Interval iv;
+    switch (r.kind) {
+        case K::Any:
+            return iv; // (-inf, +inf)
+        case K::Exact:
+            iv.lo = r.version; iv.loInc = true;
+            iv.hi = r.version; iv.hiInc = true;
+            return iv;
+        case K::Gt:
+            iv.lo = r.version; iv.loInc = false;
+            return iv;
+        case K::Gte:
+            iv.lo = r.version; iv.loInc = true;
+            return iv;
+        case K::Lt:
+            iv.hi = r.version; iv.hiInc = false;
+            return iv;
+        case K::Lte:
+            iv.hi = r.version; iv.hiInc = true;
+            return iv;
+        case K::Range:
+        case K::Caret:
+        case K::Tilde:
+        case K::Wildcard:
+            iv.lo = r.version; iv.loInc = true;
+            iv.hi = r.upperBound; iv.hiInc = false;
+            return iv;
+    }
+    return iv;
+}
+
+bool requiresCompatible(const std::string& a, const std::string& b) {
+    auto ra = sulfur::semver::Requirement::parse(a);
+    auto rb = sulfur::semver::Requirement::parse(b);
+    if (!ra || !rb) return true; // cannot parse → assume compatible (reported elsewhere)
+    Interval ia = toInterval(*ra);
+    Interval ib = toInterval(*rb);
+
+    const auto& lt = [](const sulfur::semver::Version& x, const sulfur::semver::Version& y) {
+        return sulfur::semver::compare(x, y) < 0;
     };
-}
+    const auto& le = [](const sulfur::semver::Version& x, const sulfur::semver::Version& y) {
+        return sulfur::semver::compare(x, y) <= 0;
+    };
 
-void Resolver::beginScope() {
-    scopes_.push_back({});
-}
-
-void Resolver::endScope() {
-    scopes_.pop_back();
-}
-
-void Resolver::declare(const std::string& name, bool isMutable, int line, const std::string& typeName) {
-    if (scopes_.empty()) {
-        globals_.insert(name);
-        return;
+    // Disjoint if 'a' lies entirely below 'b' or vice-versa.
+    if (ia.hi && ib.lo) {
+        int c = sulfur::semver::compare(*ia.hi, *ib.lo);
+        if (c < 0) return false;
+        if (c == 0 && (!ia.hiInc || !ib.loInc)) return false;
     }
-    auto& scope = scopes_.back();
-    scope[name] = SymbolInfo{isMutable, true, line, typeName.empty() ? "any" : typeName};
-}
-
-void Resolver::define(const std::string& name) {
-    if (scopes_.empty()) {
-        globals_.insert(name);
-        return;
+    if (ib.hi && ia.lo) {
+        int c = sulfur::semver::compare(*ib.hi, *ia.lo);
+        if (c < 0) return false;
+        if (c == 0 && (!ib.hiInc || !ia.loInc)) return false;
     }
-    if (scopes_.back().find(name) != scopes_.back().end()) {
-        scopes_.back()[name].isDefined = true;
-    }
+    return true;
 }
 
-SymbolInfo* Resolver::lookupSymbol(const std::string& name) {
-    for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it) {
-        auto sit = it->find(name);
-        if (sit != it->end()) {
-            return &sit->second;
-        }
-    }
-    return nullptr;
+bool satisfies(const std::string& requirement, const std::string& version) {
+    auto r = sulfur::semver::Requirement::parse(requirement);
+    auto v = sulfur::semver::Version::parse(version);
+    if (!r || !v) return true;
+    return r->matches(*v);
 }
 
-bool Resolver::isTypeCompatible(const std::string& expected, const std::string& actual) {
-    if (expected.empty() || expected == "any" || actual.empty() || actual == "any") return true;
-    if (expected == actual) return true;
-    if (expected == "float_64" && (actual == "int_64" || actual == "float_32")) return true;
-    if (expected == "complex_128" && (actual == "int_64" || actual == "float_64")) return true;
-    if (expected == "int_64" && (actual == "int_32" || actual == "int_16" || actual == "int_8" || actual == "int")) return true;
-    return false;
-}
+} // namespace
 
-std::string Resolver::inferExprType(const Expr& e) {
-    return std::visit([&](const auto& node) -> std::string {
-        using T = std::decay_t<decltype(node)>;
-        if constexpr (std::is_same_v<T, IntLitExpr>) return "int_64";
-        else if constexpr (std::is_same_v<T, FloatLitExpr>) return "float_64";
-        else if constexpr (std::is_same_v<T, BoolLitExpr>) return "bool";
-        else if constexpr (std::is_same_v<T, NullLitExpr>) return "null";
-        else if constexpr (std::is_same_v<T, StringLitExpr> || std::is_same_v<T, PSStringExpr>) return "str";
-        else if constexpr (std::is_same_v<T, CharLitExpr>) return "char";
-        else if constexpr (std::is_same_v<T, ListLitExpr>) return "list";
-        else if constexpr (std::is_same_v<T, DictLitExpr>) return "dict";
-        else if constexpr (std::is_same_v<T, IdentExpr>) {
-            auto* sym = lookupSymbol(node.name);
-            return sym ? sym->typeName : "any";
-        }
-        else if constexpr (std::is_same_v<T, BinaryExpr>) {
-            std::string lt = node.left ? inferExprType(*node.left) : "any";
-            std::string rt = node.right ? inferExprType(*node.right) : "any";
-            std::string op = node.op;
+// resolve ---------------------------------------------------------------------
 
-            if (op == "==" || op == "!=" || op == "<" || op == ">" || op == "<=" || op == ">=") return "bool";
-            if (op == "&&" || op == "||") return "bool";
-            if (op == "&" || op == "|" || op == "^" || op == "<<" || op == ">>") return "int_64";
-            if (op == "+" && (lt == "str" || rt == "str")) return "str";
-            if (lt == "complex_128" || rt == "complex_128") return "complex_128";
-            if (lt == "float_64" || rt == "float_64") return "float_64";
-            if (lt == "int_64" && rt == "int_64") return "int_64";
-            return "any";
-        }
-        else if constexpr (std::is_same_v<T, UnaryExpr>) {
-            if (node.op == "!") return "bool";
-            if (node.op == "~") return "int_64";
-            return node.operand ? inferExprType(*node.operand) : "any";
-        }
-        else if constexpr (std::is_same_v<T, CallExpr>) {
-            if (node.callee && std::holds_alternative<IdentExpr>(node.callee->data)) {
-                std::string fnName = std::get<IdentExpr>(node.callee->data).name;
-                if (functionSignatures_.count(fnName)) {
-                    std::string rType = functionSignatures_[fnName].returnType;
-                    return rType.empty() ? "any" : rType;
-                }
-            }
-            return "any";
-        }
-        else if constexpr (std::is_same_v<T, TernaryExpr>) {
-            return node.thenExpr ? inferExprType(*node.thenExpr) : "any";
-        }
-        return "any";
-    }, e.data);
-}
+ResolutionResult resolve(const sulfur::toml::SulfurToml& toml, const fs::path& projectDir) {
+    ResolutionResult result;
+    fs::path vendorBase = projectDir / "vendor";
+    fs::path regBase = cacheDir();
 
-void Resolver::resolve(const std::vector<StmtPtr>& stmts) {
-    for (const auto& s : stmts) {
-        if (s) resolveStmt(*s);
-    }
-}
+    // name -> list of requirement strings (from version deps)
+    std::map<std::string, std::vector<std::string>> reqSets;
+    // name -> concrete version (from path deps)
+    std::map<std::string, std::string> concrete;
+    // absolute paths already visited (cycle guard for path deps)
+    std::set<std::string> visited;
 
-void Resolver::resolveStmt(const Stmt& s) {
-    std::visit([&](const auto& node) {
-        using T = std::decay_t<decltype(node)>;
-        if constexpr (std::is_same_v<T, VarDeclStmt>)
-            resolveVarDecl(node);
-        else if constexpr (std::is_same_v<T, FnDeclStmt>)
-            resolveFnDecl(node);
-        else if constexpr (std::is_same_v<T, ClassDeclStmt>)
-            resolveClassDecl(node);
-        else if constexpr (std::is_same_v<T, StructDeclStmt>)
-            resolveStructDecl(node);
-        else if constexpr (std::is_same_v<T, InterfaceDeclStmt>)
-            resolveInterfaceDecl(node);
-        else if constexpr (std::is_same_v<T, BlockStmt>)
-            resolveBlock(node);
-        else if constexpr (std::is_same_v<T, IfStmt>)
-            resolveIf(node);
-        else if constexpr (std::is_same_v<T, WhileStmt>)
-            resolveWhile(node);
-        else if constexpr (std::is_same_v<T, ForStmt>)
-            resolveFor(node);
-        else if constexpr (std::is_same_v<T, ForCStyleStmt>)
-            resolveForCStyle(node);
-        else if constexpr (std::is_same_v<T, ReturnStmt>)
-            resolveReturn(node);
-        else if constexpr (std::is_same_v<T, BreakStmt>) {
-            if (loopDepth_ <= 0) {
-                throw ParseError("Cannot use 'break' outside of a loop", node.line, "E_SEMANTIC_400");
-            }
-        }
-        else if constexpr (std::is_same_v<T, ContinueStmt>) {
-            if (loopDepth_ <= 0) {
-                throw ParseError("Cannot use 'continue' outside of a loop", node.line, "E_SEMANTIC_400");
-            }
-        }
-        else if constexpr (std::is_same_v<T, ExprStmt>) {
-            if (node.expr) resolveExpr(*node.expr);
-        }
-        else if constexpr (std::is_same_v<T, StreamOutStmt>)
-            resolveStreamOut(node);
-        else if constexpr (std::is_same_v<T, ThrowStmt>)
-            resolveThrow(node);
-        else if constexpr (std::is_same_v<T, TryCatchStmt>)
-            resolveTryCatch(node);
-        else if constexpr (std::is_same_v<T, MatchStmt>)
-            resolveMatch(node);
-        else if constexpr (std::is_same_v<T, UnsafeStmt>)
-            resolveUnsafe(node);
-        else if constexpr (std::is_same_v<T, DeferStmt>)
-            resolveDefer(node);
-        else if constexpr (std::is_same_v<T, ImportStmt>) {
-            if (!node.alias.empty()) {
-                declare(node.alias, false, node.line);
-            }
-        }
-        else if constexpr (std::is_same_v<T, ExposeStmt>) {
-            declare(node.alias, false, node.line);
-        }
-    }, s.data);
-}
+    auto resolveDep = [&](auto& self, const std::string& name,
+                          const sulfur::toml::Dependency& dep,
+                          bool dev) -> void {
+        ResolvedDependency rd;
+        rd.name = name;
+        const std::string ppath = pkgPath(name);
+        rd.resolvedPath = vendorBase / ppath;
 
-void Resolver::resolveBlock(const BlockStmt& b) {
-    beginScope();
-    for (const auto& s : b.stmts) {
-        if (s) resolveStmt(*s);
-    }
-    endScope();
-}
-
-void Resolver::resolveVarDecl(const VarDeclStmt& s) {
-    bool isMutable = (s.keyword == "var" || s.keyword == "auto");
-    std::string inferredType = "any";
-    if (s.initializer) {
-        resolveExpr(*s.initializer);
-        inferredType = inferExprType(*s.initializer);
-    }
-    if (!s.type.empty() && s.initializer) {
-        if (!isTypeCompatible(s.type, inferredType)) {
-            throw ParseError("Type mismatch: cannot initialize variable '" + s.name + "' of type '" + s.type + "' with expression of type '" + inferredType + "'", s.line, "E_TYPE_406");
-        }
-    }
-    declare(s.name, isMutable, s.line, s.type.empty() ? inferredType : s.type);
-    define(s.name);
-}
-
-void Resolver::resolveFnDecl(const FnDeclStmt& s) {
-    declare(s.name, false, s.line, s.retType);
-    define(s.name);
-    functionSignatures_[s.name] = FunctionSignature{s.params, s.retType, s.line};
-
-    FunctionContext enclosingFunction = currentFunction_;
-    std::string enclosingReturnType = currentReturnType_;
-    currentFunction_ = s.isMethod ? FunctionContext::METHOD : FunctionContext::FUNCTION;
-    currentReturnType_ = s.retType;
-
-    beginScope();
-    for (const auto& p : s.params) {
-        declare(p.first, true, s.line, p.second);
-        define(p.first);
-    }
-    if (s.body) {
-        if (std::holds_alternative<BlockStmt>(s.body->data)) {
-            const auto& b = std::get<BlockStmt>(s.body->data);
-            for (const auto& stmt : b.stmts) {
-                if (stmt) resolveStmt(*stmt);
-            }
-        } else {
-            resolveStmt(*s.body);
-        }
-    }
-    endScope();
-
-    currentFunction_ = enclosingFunction;
-    currentReturnType_ = enclosingReturnType;
-}
-
-void Resolver::resolveClassDecl(const ClassDeclStmt& s) {
-    declare(s.name, false, s.line);
-    define(s.name);
-
-    ClassContext enclosingClass = currentClass_;
-    currentClass_ = ClassContext::CLASS;
-
-    beginScope();
-    declare("this", false, s.line);
-    define("this");
-
-    for (const auto& member : s.members) {
-        if (member) resolveStmt(*member);
-    }
-
-    endScope();
-    currentClass_ = enclosingClass;
-}
-
-void Resolver::resolveStructDecl(const StructDeclStmt& s) {
-    declare(s.name, false, s.line);
-    define(s.name);
-}
-
-void Resolver::resolveInterfaceDecl(const InterfaceDeclStmt& s) {
-    declare(s.name, false, s.line);
-    define(s.name);
-}
-
-void Resolver::resolveIf(const IfStmt& s) {
-    if (s.cond) resolveExpr(*s.cond);
-    if (s.thenBranch) resolveStmt(*s.thenBranch);
-    if (s.elseBranch) resolveStmt(*s.elseBranch);
-}
-
-void Resolver::resolveWhile(const WhileStmt& s) {
-    if (s.cond) resolveExpr(*s.cond);
-    loopDepth_++;
-    if (s.body) resolveStmt(*s.body);
-    loopDepth_--;
-}
-
-void Resolver::resolveFor(const ForStmt& s) {
-    if (s.iterable) resolveExpr(*s.iterable);
-    beginScope();
-    declare(s.var, true, s.line);
-    define(s.var);
-    loopDepth_++;
-    if (s.body) resolveStmt(*s.body);
-    loopDepth_--;
-    endScope();
-}
-
-void Resolver::resolveForCStyle(const ForCStyleStmt& s) {
-    beginScope();
-    if (s.init) resolveStmt(*s.init);
-    if (s.cond) resolveExpr(*s.cond);
-    if (s.post) resolveExpr(*s.post);
-    loopDepth_++;
-    if (s.body) resolveStmt(*s.body);
-    loopDepth_--;
-    endScope();
-}
-
-void Resolver::resolveReturn(const ReturnStmt& s) {
-    if (currentFunction_ == FunctionContext::NONE) {
-        throw ParseError("Cannot use 'return' outside of a function", s.line, "E_SEMANTIC_400");
-    }
-    if (s.value) {
-        resolveExpr(*s.value);
-        if (!currentReturnType_.empty() && currentReturnType_ != "void" && currentReturnType_ != "any") {
-            std::string retValType = inferExprType(*s.value);
-            if (!isTypeCompatible(currentReturnType_, retValType)) {
-                throw ParseError("Return type mismatch: function expected '" + currentReturnType_ + "', got '" + retValType + "'", s.line, "E_TYPE_406");
-            }
-        }
-    }
-}
-
-void Resolver::resolveThrow(const ThrowStmt& s) {
-    if (s.value) resolveExpr(*s.value);
-}
-
-void Resolver::resolveStreamOut(const StreamOutStmt& s) {
-    if (s.target) resolveExpr(*s.target);
-    if (s.value) resolveExpr(*s.value);
-}
-
-void Resolver::resolveTryCatch(const TryCatchStmt& s) {
-    if (s.tryBody) resolveStmt(*s.tryBody);
-    if (s.catchBody) {
-        beginScope();
-        declare(s.catchVar, true, s.line);
-        define(s.catchVar);
-        resolveStmt(*s.catchBody);
-        endScope();
-    }
-    if (s.finallyBody) resolveStmt(*s.finallyBody);
-}
-
-void Resolver::resolveMatch(const MatchStmt& s) {
-    if (s.value) resolveExpr(*s.value);
-    for (const auto& c : s.cases) {
-        if (c.pattern) resolveExpr(*c.pattern);
-        if (c.body) resolveStmt(*c.body);
-    }
-}
-
-void Resolver::resolveUnsafe(const UnsafeStmt& s) {
-    if (s.body) resolveStmt(*s.body);
-}
-
-void Resolver::resolveDefer(const DeferStmt& s) {
-    if (s.body) resolveStmt(*s.body);
-}
-
-void Resolver::resolveExpr(const Expr& e) {
-    std::visit([&](const auto& node) {
-        using T = std::decay_t<decltype(node)>;
-        if constexpr (std::is_same_v<T, IdentExpr>)
-            resolveIdent(node);
-        else if constexpr (std::is_same_v<T, AssignExpr>)
-            resolveAssign(node);
-        else if constexpr (std::is_same_v<T, BinaryExpr>)
-            resolveBinary(node);
-        else if constexpr (std::is_same_v<T, UnaryExpr>)
-            resolveUnary(node);
-        else if constexpr (std::is_same_v<T, CallExpr>)
-            resolveCall(node);
-        else if constexpr (std::is_same_v<T, IndexExpr>)
-            resolveIndex(node);
-        else if constexpr (std::is_same_v<T, MemberExpr>)
-            resolveMember(node);
-        else if constexpr (std::is_same_v<T, PipelineExpr>)
-            resolvePipeline(node);
-        else if constexpr (std::is_same_v<T, NullCoalExpr>)
-            resolveNullCoal(node);
-        else if constexpr (std::is_same_v<T, ListLitExpr>)
-            resolveListLit(node);
-        else if constexpr (std::is_same_v<T, DictLitExpr>)
-            resolveDictLit(node);
-        else if constexpr (std::is_same_v<T, LambdaExpr>)
-            resolveLambda(node);
-        else if constexpr (std::is_same_v<T, NewExpr>)
-            resolveNew(node);
-        else if constexpr (std::is_same_v<T, TernaryExpr>)
-            resolveTernary(node);
-        else if constexpr (std::is_same_v<T, AddrOfExpr>) {
-            if (node.operand) resolveExpr(*node.operand);
-        }
-        else if constexpr (std::is_same_v<T, DerefExpr>) {
-            if (node.operand) resolveExpr(*node.operand);
-        }
-        else if constexpr (std::is_same_v<T, DeleteExpr>) {
-            if (node.operand) resolveExpr(*node.operand);
-        }
-    }, e.data);
-}
-
-void Resolver::resolveIdent(const IdentExpr& e) {
-    if (e.name == "this") {
-        if (currentClass_ == ClassContext::NONE) {
-            throw ParseError("Cannot use 'this' outside of a class method", e.line, "E_SEMANTIC_400");
-        }
-    }
-}
-
-void Resolver::resolveAssign(const AssignExpr& e) {
-    if (e.value) resolveExpr(*e.value);
-    if (e.target) {
-        if (std::holds_alternative<IdentExpr>(e.target->data)) {
-            const auto& id = std::get<IdentExpr>(e.target->data);
-            if (id.name == "this") {
-                throw ParseError("Cannot reassign 'this'", e.line, "E_SEMANTIC_400");
-            }
-            auto* sym = lookupSymbol(id.name);
-            if (sym) {
-                if (!sym->isMutable) {
-                    throw ParseError("Cannot reassign to immutable variable '" + id.name + "' declared with 'let'", e.line, "E_SEMANTIC_400");
-                }
-                if (sym->typeName != "any" && !sym->typeName.empty() && e.value) {
-                    std::string valType = inferExprType(*e.value);
-                    if (!isTypeCompatible(sym->typeName, valType)) {
-                        throw ParseError("Type mismatch in assignment: cannot assign '" + valType + "' to variable '" + id.name + "' of type '" + sym->typeName + "'", e.line, "E_TYPE_406");
+        if (dep.path) {
+            fs::path src = *dep.path;
+            if (!src.is_absolute()) src = projectDir / src;
+            std::error_code ec;
+            if (!fs::exists(src, ec)) {
+                result.errors.push_back("path dependency '" + name + "' not found: " + src.string());
+                rd.source = "path"; rd.localPath = src.string();
+            } else if (isInside(src, vendorBase)) {
+                result.errors.push_back("path dependency '" + name + "' resolves inside vendor/ (" + src.string() + ")");
+                rd.source = "path"; rd.localPath = src.string();
+            } else {
+                std::string absStr = src.string();
+                if (visited.insert(absStr).second) {
+                    VersionBinding vb = readPathVersion(src);
+                    if (!vb.version.empty()) {
+                        concrete[name] = vb.version;
+                        rd.version = vb.version;
                     }
-                }
-            }
-        } else {
-            resolveExpr(*e.target);
-        }
-    }
-}
-
-void Resolver::resolveBinary(const BinaryExpr& e) {
-    if (e.left) resolveExpr(*e.left);
-    if (e.right) resolveExpr(*e.right);
-}
-
-void Resolver::resolveUnary(const UnaryExpr& e) {
-    if (e.operand) resolveExpr(*e.operand);
-}
-
-void Resolver::resolveCall(const CallExpr& e) {
-    if (e.callee) resolveExpr(*e.callee);
-    for (const auto& a : e.args) {
-        if (a) resolveExpr(*a);
-    }
-    if (e.callee && std::holds_alternative<IdentExpr>(e.callee->data)) {
-        std::string fnName = std::get<IdentExpr>(e.callee->data).name;
-        if (functionSignatures_.count(fnName)) {
-            const auto& sig = functionSignatures_[fnName];
-            if (!sig.params.empty() && e.args.size() == sig.params.size()) {
-                for (size_t i = 0; i < e.args.size(); ++i) {
-                    const auto& expectedType = sig.params[i].second;
-                    if (!expectedType.empty() && expectedType != "any" && e.args[i]) {
-                        std::string argType = inferExprType(*e.args[i]);
-                        if (!isTypeCompatible(expectedType, argType)) {
-                            throw ParseError("Argument type mismatch for parameter '" + sig.params[i].first + "': expected '" + expectedType + "', got '" + argType + "'", e.line, "E_TYPE_406");
+                    // Pull in transitive dependencies of the path dependency.
+                    // A dependency's own dev-dependencies are NOT inherited by
+                    // the consumer; only its regular dependencies are.
+                    if (!vb.manifestDir.empty()) {
+                        auto sub = sulfur::toml::parseFile((vb.manifestDir / "sulfur.toml").string());
+                        if (sub) {
+                            for (auto& [subName, subDep] : sub->dependencies)
+                                self(self, subName, subDep, false);
                         }
                     }
                 }
+                rd.source = "path";
+                rd.localPath = src.string();
+                if (rd.version.empty())
+                    result.errors.push_back("path dependency '" + name + "' has no version in its manifest");
+            }
+            if (dev) result.devDependencies.push_back(rd);
+            else result.dependencies.push_back(rd);
+            return;
+        }
+
+        if (dep.git) {
+            rd.source = "git";
+            std::string ref = dep.tag.value_or(dep.rev.value_or("main"));
+            rd.version = ref;
+            CacheHit hit = lookupCache(regBase, ppath, "", ref);
+            if (hit.found) {
+                rd.localPath = hit.cachePath.string();
+            } else {
+                rd.localPath = "";
+                result.errors.push_back("git dependency '" + name + "' not cached locally (ref " + ref + ")");
+            }
+            if (dev) result.devDependencies.push_back(rd);
+            else result.dependencies.push_back(rd);
+            return;
+        }
+
+        if (!dep.version.empty()) {
+            rd.source = "registry";
+            reqSets[name].push_back(dep.version);
+            CacheHit hit = lookupCache(regBase, ppath, dep.version, "");
+            if (hit.found) {
+                rd.version = hit.version;
+                rd.localPath = hit.cachePath.string();
+            } else {
+                rd.localPath = "";
+                // Not cached yet — record the requirement and let the install
+                // step surface it. Do not fail hard so partial installs work.
+                result.errors.push_back("registry dependency '" + name + "' version '" +
+                                        dep.version + "' not found in local cache (" +
+                                        regBase.string() + "/" + ppath + ")");
+            }
+            if (dev) result.devDependencies.push_back(rd);
+            else result.dependencies.push_back(rd);
+            return;
+        }
+
+        rd.source = "unknown";
+        result.errors.push_back("dependency '" + name + "' has no resolution info (path/git/version/registry)");
+        if (dev) result.devDependencies.push_back(rd);
+        else result.dependencies.push_back(rd);
+    };
+
+    for (auto& [name, dep] : toml.dependencies)
+        resolveDep(resolveDep, name, dep, false);
+    for (auto& [name, dep] : toml.dev_dependencies)
+        resolveDep(resolveDep, name, dep, true);
+
+    // ---- Version conflict resolution ----
+    // 1) concrete (path) versions must satisfy any requirements on the same name.
+    for (auto& [name, reqs] : reqSets) {
+        if (concrete.count(name)) {
+            for (const auto& req : reqs) {
+                if (!satisfies(req, concrete[name])) {
+                    result.errors.push_back("version conflict for '" + name +
+                                            "': path dependency is " + concrete[name] +
+                                            " but requirement is " + req);
+                }
             }
         }
     }
-}
-
-void Resolver::resolveIndex(const IndexExpr& e) {
-    if (e.object) resolveExpr(*e.object);
-    if (e.index) resolveExpr(*e.index);
-}
-
-void Resolver::resolveMember(const MemberExpr& e) {
-    if (e.object) resolveExpr(*e.object);
-}
-
-void Resolver::resolvePipeline(const PipelineExpr& e) {
-    if (e.left) resolveExpr(*e.left);
-    if (e.right) resolveExpr(*e.right);
-}
-
-void Resolver::resolveNullCoal(const NullCoalExpr& e) {
-    if (e.left) resolveExpr(*e.left);
-    if (e.right) resolveExpr(*e.right);
-}
-
-void Resolver::resolveListLit(const ListLitExpr& e) {
-    for (const auto& el : e.elements) {
-        if (el) resolveExpr(*el);
+    // 2) multiple requirements on the same name must be mutually compatible.
+    for (auto& [name, reqs] : reqSets) {
+        for (size_t i = 0; i < reqs.size(); ++i)
+            for (size_t j = i + 1; j < reqs.size(); ++j)
+                if (!requiresCompatible(reqs[i], reqs[j]))
+                    result.errors.push_back("version conflict for '" + name +
+                                            "': requirements '" + reqs[i] +
+                                            "' and '" + reqs[j] + "' are incompatible");
     }
+
+    result.success = result.errors.empty();
+    return result;
 }
 
-void Resolver::resolveDictLit(const DictLitExpr& e) {
-    for (const auto& p : e.pairs) {
-        if (p.first) resolveExpr(*p.first);
-        if (p.second) resolveExpr(*p.second);
+// installResolved -------------------------------------------------------------
+
+int installResolved(const std::vector<ResolvedDependency>& deps,
+                    const fs::path& projectDir,
+                    const fs::path& vendorDir,
+                    bool isDev) {
+    (void)projectDir;
+    int installed = 0;
+    for (const auto& d : deps) {
+        if (d.localPath.empty()) continue;
+        fs::path src = d.localPath;
+        fs::path dst = d.resolvedPath;
+        if (src == dst) continue;
+        if (fs::exists(dst)) {
+            // Preserve the first resolved version for a given vendor path; a
+            // conflicting later requirement is surfaced via the conflict
+            // checks in resolve(), not by overwriting the vendored copy.
+            std::cerr << "[sfpm install] " << d.name << ": already present at " << dst.string() << ", skipping\n";
+            continue;
+        }
+        std::error_code ec;
+        fs::create_directories(dst.parent_path(), ec);
+        try {
+            fs::remove_all(dst);
+            if (fs::is_directory(src, ec)) {
+                fs::copy(src, dst, fs::copy_options::recursive);
+            } else if (fs::is_regular_file(src, ec)) {
+                fs::copy_file(src, dst);
+            } else {
+                std::cerr << "[sfpm install] " << d.name << ": source path does not exist\n";
+                continue;
+            }
+            ++installed;
+            std::cout << "[sfpm install] " << d.name << " (" << d.source << ")"
+                      << (isDev ? " [dev]" : "") << " -> " << dst.string() << "\n";
+        } catch (const fs::filesystem_error& e) {
+            std::cerr << "[sfpm install] " << d.name << ": " << e.what() << "\n";
+        }
     }
+    return installed;
 }
 
-void Resolver::resolveLambda(const LambdaExpr& e) {
-    FunctionContext enclosingFunction = currentFunction_;
-    currentFunction_ = FunctionContext::LAMBDA;
+// updateBuildConfig -----------------------------------------------------------
 
-    beginScope();
-    for (const auto& p : e.params) {
-        declare(p.first, true, e.line);
-        define(p.first);
+bool updateBuildConfig(const fs::path& projectDir,
+                       const std::vector<ResolvedDependency>& deps,
+                       const std::vector<ResolvedDependency>& devDeps) {
+    std::ofstream out(projectDir / "sulfur.deps.toml");
+    if (!out.is_open()) {
+        std::cerr << "[sfpm] Could not write sulfur.deps.toml\n";
+        return false;
     }
-    if (e.body) resolveStmt(*e.body);
-    endScope();
-
-    currentFunction_ = enclosingFunction;
-}
-
-void Resolver::resolveNew(const NewExpr& e) {
-    for (const auto& a : e.args) {
-        if (a) resolveExpr(*a);
+    out << "# Auto-generated by sfpm -- do not edit.\n"
+        << "# Records the resolved dependency graph and vendor include paths.\n";
+    out << "\n[vendor]\n";
+    out << "dir = \"vendor\"\n";
+    out << "\n[dependencies]\n";
+    for (const auto& d : deps) {
+        out << d.name << " = \"" << d.version << "\" # " << d.resolvedPath.string() << "\n";
     }
+    out << "\n[dev-dependencies]\n";
+    for (const auto& d : devDeps) {
+        out << d.name << " = \"" << d.version << "\" # " << d.resolvedPath.string() << "\n";
+    }
+    out << "\n[imports]\n";
+    for (const auto& d : deps) {
+        if (d.source == "path" || d.source == "registry") {
+            out << d.name << " = { path = \"" << d.resolvedPath.string() << "\" }\n";
+        }
+    }
+    out.close();
+    return true;
 }
 
-void Resolver::resolveTernary(const TernaryExpr& e) {
-    if (e.cond) resolveExpr(*e.cond);
-    if (e.thenExpr) resolveExpr(*e.thenExpr);
-    if (e.elseExpr) resolveExpr(*e.elseExpr);
-}
+} // namespace sulfur::resolver

@@ -1,7 +1,7 @@
 import std/io as io;
 import std/math as math;
 
-fn assert(cond, name) {
+seq assert(cond, name) {
     if (!cond) {
         io.Terminal.Out << "FAIL: " << name << "\n";
         throw "Assertion failed: " + name;
@@ -21,7 +21,7 @@ assert(2 + 3 * 4 == 14, "2 + 3 * 4 == 14");
 assert((2 + 3) * 4 == 20, "(2 + 3) * 4 == 20");
 
 // Float & Math
-var f = 3.5 + 2.5;
+dyn f = 3.5 + 2.5;
 assert(f == 6.0, "3.5 + 2.5 == 6.0");
 assert(math.sqrt(100) == 10.0, "math.sqrt(100) == 10.0");
 assert(math.abs(-42) == 42, "math.abs(-42) == 42");

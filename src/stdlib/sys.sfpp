@@ -1,35 +1,44 @@
 // std/sys.sfpp
 // Sulfur++ Low-Level API
-// Provides raw system hardware access, OS bindings, and memory management for Desktop & IoT
+// Provides raw system hardware access, OS bindings, and memory management.
 
 export this as std/sys;
+import std/ffi;
 
-expose "Terminal" as Terminal;
-expose "TIO" as TIO;
+seq _b(name) {
+    return ffi.builtin(name);
+}
 
 // ==========================================
-// 1. Core Memory Management (General Purpose)
+// 1. Core Memory Management
 // ==========================================
-expose "sys_memory_alloc" as nativeMalloc;
-expose "sys_memory_free"  as nativeFree;
-expose "sys_memory_read"  as nativeMemRead;
-expose "sys_memory_write" as nativeMemWrite;
+seq nativeMalloc(size) {
+    return _b("sys_memory_alloc")(size);
+}
+seq nativeFree(ptr) {
+    _b("sys_memory_free")(ptr);
+}
+seq nativeMemRead(ptr) {
+    return _b("sys_memory_read")(ptr);
+}
+seq nativeMemWrite(ptr, val) {
+    _b("sys_memory_write")(ptr, val);
+}
 
 class Pointer {
     address;
-    +1>init;
-    fn init(addr) {
+    seq Pointer(addr) {
         this.address = addr;
     }
-    fn read() {
-        var val = null;
+    seq read() {
+        dyn val = null;
         unsafe { val = nativeMemRead(this.address); }
         return val;
     }
-    fn write(val) {
+    seq write(val) {
         unsafe { nativeMemWrite(this.address, val); }
     }
-    fn free() {
+    seq free() {
         unsafe { nativeFree(this.address); }
     }
 }
@@ -37,81 +46,72 @@ class Pointer {
 // ==========================================
 // 2. Hardware I/O (IoT / Embedded)
 // ==========================================
-expose "iot_gpio_mode"  as nativeGpioMode;
-expose "iot_gpio_write" as nativeGpioWrite;
-expose "iot_gpio_read"  as nativeGpioRead;
+seq nativeGpioMode(pin, mode) {
+    _b("iot_gpio_mode")(pin, mode);
+}
+seq nativeGpioWrite(pin, value) {
+    _b("iot_gpio_write")(pin, value);
+}
+seq nativeGpioRead(pin) {
+    return _b("iot_gpio_read")(pin);
+}
 
 class GPIO {
     pin;
-    +1>init;
-    fn init(pinNum) {
+    seq GPIO(pinNum) {
         this.pin = pinNum;
     }
-    fn setMode(mode) {
-        // mode: 1 = OUTPUT, 0 = INPUT
+    seq setMode(mode) {
         unsafe { nativeGpioMode(this.pin, mode); }
     }
-    fn write(value) {
-        // value: 1 = HIGH, 0 = LOW
+    seq write(value) {
         unsafe { nativeGpioWrite(this.pin, value); }
     }
-    fn read() {
-        var val = 0;
+    seq read() {
+        dyn val = 0;
         unsafe { val = nativeGpioRead(this.pin); }
         return val;
     }
 }
 
 // ==========================================
-// 3. Network Subsystem (IoT & Desktop)
+// 3. Network Subsystem
 // ==========================================
-expose "sys_wifi_connect" as nativeWifiConnect;
+seq nativeWifiConnect(ssid, password) {
+    return _b("sys_wifi_connect")(ssid, password);
+}
 
 class WiFiManager {
     connected;
-    +1>init;
-    fn init() {
+    seq WiFiManager() {
         this.connected = false;
     }
 
-    fn connect(ssid, password) {
-        var result = false;
+    seq connect(ssid, password) {
+        dyn result = false;
         unsafe {
-            Terminal.Out << "[sys.network] Executing low-level WiFi connection to " << ssid << "..." << Terminal.EOL;
             result = nativeWifiConnect(ssid, password);
         }
         if (result) {
             this.connected = true;
             return true;
         } else {
-            return io_withHint(
-                io_withCode(io_withCategory(io_e("Failed to connect to WiFi"), "SYS_NETWORK"), "WIFI_ERR_001"),
-                "Ensure the SSID and password are correct, and the adapter is enabled."
-            );
+            throw "Failed to connect to WiFi (SYS_NETWORK:WIFI_ERR_001) — Ensure SSID and password are correct";
         }
     }
 }
 
 // ==========================================
-// 4. OS / Shell Commands (Desktop)
+// 4. OS / Shell Commands
 // ==========================================
-expose "sys_process_exec" as nativeExec;
+seq nativeExec(cmd) {
+    return _b("sys_process_exec")(cmd);
+}
 
-fn exec(cmd) {
-    var result = null;
+seq exec(cmd) {
+    dyn result = null;
     unsafe {
         result = nativeExec(cmd);
     }
     return result;
-}
-
-// Example Overwrite implementation (Mocking)
-fn mockWifiConnect(ssid, pass) {
-    Terminal.Out << "[sys.mock] Intercepted WiFi connection request to " << ssid << Terminal.EOL;
-    return true; 
-}
-
-fn applyWifiMock() {
-    overwrite nativeWifiConnect = mockWifiConnect;
-    Terminal.Out << "[sys.mock] Overwritten nativeWifiConnect with mock implementation." << Terminal.EOL;
 }

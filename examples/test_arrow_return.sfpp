@@ -1,0 +1,9 @@
+seq add(a: int, b: int) -> int {
+    return a + b;
+}
+
+seq main() {
+    dyn x = add(10, 20);
+}
+
+main();

@@ -1,6 +1,6 @@
 import std/io as io;
 
-fn assert(cond, name) {
+seq assert(cond, name) {
     if (!cond) {
         io.Terminal.Out << "FAIL: " << name << "\n";
         throw "Assertion failed: " + name;
@@ -9,11 +9,11 @@ fn assert(cond, name) {
 }
 
 // 1. Stack overflow protection (infinite recursion)
-fn infiniteRecursion(n) {
+seq infiniteRecursion(n) {
     return infiniteRecursion(n + 1);
 }
 
-var caughtStackOverflow = false;
+dyn caughtStackOverflow = false;
 try {
     infiniteRecursion(1);
 } catch (e) {
@@ -23,12 +23,12 @@ try {
 assert(caughtStackOverflow == true, "Stack overflow protection caught E_RECURSION_LIMIT");
 
 // 2. Safe deeply nested function calls (within limit)
-fn countdown(n) {
+seq countdown(n) {
     if (n <= 0) { return 0; }
     return countdown(n - 1);
 }
 
-var cdRes = countdown(100);
+dyn cdRes = countdown(100);
 assert(cdRes == 0, "Safe deep recursion within limit (100 frames)");
 
 io.Terminal.Out << "All runtime validation tests passed!\n";

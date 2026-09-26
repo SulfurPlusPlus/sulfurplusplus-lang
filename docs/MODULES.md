@@ -32,7 +32,7 @@ Namespace digunakan untuk mengelompokkan kode dalam hirarki terisolasi:
 ```sfpp
 namespace app.users {
     class User {
-        let name: str;
+        str name;
         init(name: str) {
             this.name = name;
         }
@@ -42,5 +42,4 @@ namespace app.users {
 
 ### Penggunaan Namespace:
 ```sfpp
-let user = app.users.User("Lutfi");
-```
+dyn user = app.users.User("Lutfi");```

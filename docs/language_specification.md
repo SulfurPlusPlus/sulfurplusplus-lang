@@ -17,21 +17,16 @@ Sulfur++ membedakan deklarasi variabel berdasarkan mutabilitas dan inferensi tip
 
 ### Sintaksis:
 ```sfpp
-var nama_variabel = ekspresi;
-let konstanta = ekspresi;
-var nama_variabel: tipe = ekspresi;  // Optional type annotation
+dyn nama_variabel = ekspresi;dyn konstanta = ekspresi;tipe nama_variabel = ekspresi;// Optional type annotation
 ```
 
 ### Contoh:
 ```sfpp
-var counter = 0;
-counter = counter + 1; // Sah
+int counter = 0;counter = counter + 1; // Sah
 
-let PI = 3.1415926535;
-// PI = 3.0;           // ERROR: [E_SEMANTIC_400] Cannot reassign to immutable variable 'PI' declared with 'let'
+float PI = 3.1415926535;// PI = 3.0;           // ERROR: [E_SEMANTIC_400] Cannot reassign to immutable variable 'PI' declared with 'let'
 
-var usia: int_64 = 25;
-```
+int_64 usia = 25;```
 
 ---
 
@@ -41,34 +36,30 @@ Fungsi di Sulfur++ adalah *first-class citizens* yang dapat disimpan dalam varia
 
 ### A. Deklarasi Fungsi Bernama:
 ```sfpp
-fn namaFungsi(param1, param2) {
+seq namaFungsi(param1, param2) {
     return param1 + param2;
 }
 
 // Dengan Type Annotation (Opsional)
-fn tambah(a: int_64, b: int_64): int_64 {
+seq tambah(a: int_64, b: int_64): int_64 {
     return a + b;
 }
 ```
 
 ### B. Anonymous Functions & Lambdas:
 ```sfpp
-var kaliDua = fn(x) { return x * 2; };
-var kuadrat = fn(x: float_64): float_64 { return x * x; };
-```
+dyn kaliDua = seq(x) { return x * 2; };dyn kuadrat = seq(x: float_64): float_64 { return x * x; };```
 
 ### C. Closures (Lexical Scoping Capture):
 ```sfpp
-fn buatPenghitung(awal) {
-    var hitungan = awal;
-    return fn() {
+seq buatPenghitung(awal) {
+    dyn hitungan = awal;    return seq() {
         hitungan = hitungan + 1;
         return hitungan;
     };
 }
 
-var c = buatPenghitung(10);
-c(); // 11
+dyn c = buatPenghitung(10);c(); // 11
 c(); // 12
 ```
 
@@ -98,9 +89,7 @@ match (ekspresi) {
 
 ### C. Operator Ternary & Null-Coalescing:
 ```sfpp
-var status = (usia >= 18) ? "Dewasa" : "Anak-anak";
-var hasil = nilaiMungkinNull ?? "Nilai Default";
-```
+dyn status = (usia >= 18) ? "Dewasa" : "Anak-anak";dyn hasil = nilaiMungkinNull ?? "Nilai Default";```
 
 ---
 
@@ -178,24 +167,23 @@ class RekeningBank {
     saldo;
 
     +1>init;
-    fn init(nama, saldoAwal) {
+    seq init(nama, saldoAwal) {
         this.pemilik = nama;
         this.saldo = saldoAwal;
     }
 
-    fn setor(jumlah) {
+    seq setor(jumlah) {
         this.saldo = this.saldo + jumlah;
         return this.saldo;
     }
 
     ~1>cleanup;
-    fn cleanup() {
+    seq cleanup() {
         // Pembersihan otomatis saat objek dihancurkan
     }
 }
 
-var acc = new RekeningBank("Alice", 1000);
-acc.setor(500);
+dyn acc = new RekeningBank("Alice", 1000);acc.setor(500);
 ```
 
 ### B. Struktur Data (`struct`):
@@ -206,8 +194,7 @@ struct Titik2D {
     y: float_64
 }
 
-var p = Titik2D{x: 10.5, y: 20.0};
-```
+dyn p = Titik2D{x: 10.5, y: 20.0};```
 
 ---
 
@@ -225,7 +212,7 @@ import std/regex as regex;
 // mymodule.sfpp
 export this as my/module;
 
-fn utilitas() {
+seq utilitas() {
     return "OK";
 }
 ```
@@ -252,7 +239,7 @@ try {
     // e["code"]    : Kode kesalahan (misal: E_RUNTIME_500, E_TYPE_406)
     // e["line"]    : Baris tempat terjadinya error
     // e["hint"]    : Saran perbaikan jika tersedia
-    io.Terminal.Out << "Error [" << e["code"] << "]: " << e["message"] << "\n";
+    Terminal.Out("Error [" + e["code"] + "]: " + e["message"]);
 } finally {
     // Blok yang selalu dieksekusi baik terjadi error maupun tidak
 }
@@ -261,10 +248,10 @@ try {
 ### Defer Statement (`defer`):
 Menjadwalkan eksekusi pembersihan tepat saat blok/fungsi saat ini keluar (LIFO order):
 ```sfpp
-fn prosesFile() {
-    var f = io.readFile("data.txt");
+seq prosesFile() {
+    dyn f = io.readFile("data.txt");
     defer {
-        io.Terminal.Out << "Pembersihan file selesai.\n";
+        Terminal.Out("Pembersihan file selesai.");
     }
     // Lakukan pemrosesan...
 }
@@ -297,8 +284,7 @@ Untuk keperluan interoperabilitas hardware, IoT, dan manipulasi memori tingkat r
 ```sfpp
 // Contoh manipulasi pointer
 unsafe {
-    var angka = 42;
-    var p = &angka;    // p bertipe ptr
+    int angka = 42;    dyn p = &angka;// p bertipe ptr
     *p = 100;          // Mengubah nilai asli 'angka' secara langsung melalui memori
 }
 ```

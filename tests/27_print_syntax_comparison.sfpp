@@ -1,0 +1,91 @@
+// Test: Print syntax comparison - Current State
+// Both old and new syntax currently work
+
+import std/io as io;
+
+seq assert(cond, name) {
+    if (!cond) {
+        io.Terminal.Out << "FAIL: " << name << "\n";
+        throw "Assertion failed: " + name;
+    }
+    io.Terminal.Out << "PASS: " << name << "\n";
+}
+
+io.Terminal.Out << "=== PRINT SYNTAX TESTS ===" << io.Terminal.EOL;
+
+// ============================================
+// OLD SYNTAX: io.Terminal.Out << "text" << io.Terminal.EOL
+// ============================================
+io.Terminal.Out << io.Terminal.EOL << "--- Old Syntax (<< operator) ---" << io.Terminal.EOL;
+
+// Test 1: Basic old syntax
+io.Terminal.Out << "Test 1: Basic print with EOL" << io.Terminal.EOL;
+
+// Test 2: Chained outputs
+io.Terminal.Out << "Test 2: " << "chained " << "outputs" << io.Terminal.EOL;
+
+// Test 3: With variables
+dyn lang = "Sulfur++";
+io.Terminal.Out << "Test 3: Language = " << lang << io.Terminal.EOL;
+
+// Test 4: Numbers
+io.Terminal.Out << "Test 4: 1 + 1 = " << (1 + 1) << io.Terminal.EOL;
+
+// ============================================
+// NEW SYNTAX: Terminal.Out("text")
+// ============================================
+io.Terminal.Out << io.Terminal.EOL << "--- New Syntax (function call) ---" << io.Terminal.EOL;
+
+// Test 5: Basic new syntax
+Terminal.Out("Test 5: Basic print");
+
+// Test 6: With concatenation
+Terminal.Out("Test 6: Language = " + lang);
+
+// Test 7: With toStr
+Terminal.Out("Test 7: Number = " + toStr(42));
+
+// Test 8: Multiple calls
+Terminal.Out("Test 8: Line 1");
+Terminal.Out("Test 8: Line 2");
+
+// ============================================
+// COMPARISON
+// ============================================
+io.Terminal.Out << io.Terminal.EOL << "--- Comparison ---" << io.Terminal.EOL;
+
+// Test 9: Both produce output
+io.Terminal.Out << "Test 9 (old): Works" << io.Terminal.EOL;
+Terminal.Out("Test 9 (new): Works");
+
+// Test 10: Mixed usage
+io.Terminal.Out << "Test 10 (old): Before" << io.Terminal.EOL;
+Terminal.Out("Test 10 (new): Middle");
+io.Terminal.Out << "Test 10 (old): After" << io.Terminal.EOL;
+
+// ============================================
+// RETURN VALUE CHECK
+// ============================================
+io.Terminal.Out << io.Terminal.EOL << "--- Return Values ---" << io.Terminal.EOL;
+
+// Test 11: Check what old syntax returns
+dyn oldResult = io.Terminal.Out << "Test 11 (old)" << io.Terminal.EOL;
+io.Terminal.Out << "Old syntax returned: " << oldResult << io.Terminal.EOL;
+
+// Test 12: Check what new syntax returns
+dyn newResult = Terminal.Out("Test 12 (new)");
+Terminal.Out("New syntax returned: " + toStr(newResult));
+
+// ============================================
+// SUMMARY
+// ============================================
+io.Terminal.Out << io.Terminal.EOL << "=== SUMMARY ===" << io.Terminal.EOL;
+io.Terminal.Out << "Old syntax: io.Terminal.Out << \"text\" << io.Terminal.EOL" << io.Terminal.EOL;
+io.Terminal.Out << "  - Status: WORKS (stream operator)" << io.Terminal.EOL;
+io.Terminal.Out << "  - Auto newline: YES (with io.Terminal.EOL)" << io.Terminal.EOL;
+io.Terminal.Out << io.Terminal.EOL;
+io.Terminal.Out << "New syntax: Terminal.Out(\"text\")" << io.Terminal.EOL;
+io.Terminal.Out << "  - Status: WORKS (function call)" << io.Terminal.EOL;
+io.Terminal.Out << "  - Auto newline: NO (must add manually)" << io.Terminal.EOL;
+
+assert(true, "All print syntax tests completed");

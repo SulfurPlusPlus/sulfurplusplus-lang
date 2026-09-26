@@ -25,12 +25,14 @@ private:
 
     // Statements
     StmtPtr parseStmt();
-    StmtPtr parseVarDecl(const std::string& keyword);
+    StmtPtr parseStaticDecl();
+    StmtPtr parseDynDecl();
     StmtPtr parseFnDecl(bool isMethod = false);
     StmtPtr parseClassDecl();
     StmtPtr parseStructDecl();
     StmtPtr parseInterfaceDecl();
     StmtPtr parseBlock();
+    StmtPtr parseMatchBody();
     StmtPtr parseIf();
     StmtPtr parseWhile();
     StmtPtr parseFor();
@@ -45,7 +47,12 @@ private:
     StmtPtr parseDefer();
     StmtPtr parseTryCatch();
     StmtPtr parseMatch();
+    ExprPtr parseMatchExpr();
     StmtPtr parseExprStmt();
+
+    // Destructuring: dyn [a, b, c] = ...  or  destructure {key, val} = ...
+    StmtPtr parseDestructure();
+    StmtPtr parseDestructurePattern(const std::string& keyword, int line);
 
     // Expressions
     ExprPtr parseExpr();
@@ -68,6 +75,6 @@ private:
     ExprPtr parsePrimary();
     ExprPtr parsePSString(const std::string& raw, int line);
 
-    std::vector<std::pair<std::string,std::string>> parseParamList();
+    std::vector<std::pair<std::string,std::string>> parseParamList(std::vector<ExprPtr>* outDefaults = nullptr);
     std::string parseType();
 };

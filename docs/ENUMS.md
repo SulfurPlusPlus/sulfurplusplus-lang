@@ -36,8 +36,7 @@ enum Result<T, E> {
 Enum diinstansiasi dengan sintaksis `Enum::Variant` dan diproses dengan `match`:
 
 ```sfpp
-let result = Result::Ok(100);
-
+dyn result = Result::Ok(100);
 match result {
     Result::Ok(value) => print(value),
     Result::Err(error) => print(error)

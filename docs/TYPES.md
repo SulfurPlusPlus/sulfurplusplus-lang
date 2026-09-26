@@ -32,29 +32,24 @@ Sulfur++ mendukung tipe data presisi spesifik untuk pemrograman sistem:
 
 ### 2.1 List / Array (`list<T>`)
 ```sfpp
-let numbers: list<int_64> = [1, 2, 3, 4, 5];
-print(numbers[0]);
+list<int_64> numbers = [1, 2, 3, 4, 5];print(numbers[0]);
 numbers.push(6);
 numbers.pop();
 
 // Nested List
-let matrix: list<list<int_64>> = [ [1, 2], [3, 4] ];
-print(matrix[0][1]);
+list<list<int_64>> matrix = [ [1, 2], [3, 4] ];print(matrix[0][1]);
 ```
 
 ### 2.2 Dictionary (`dict<K, V>`)
 ```sfpp
-let user = { "name": "Lutfi", "age": 21 };
-
+dict user = { "name": "Lutfi", "age": 21 };
 // Typed Dictionary
-let scores: dict<str, int_64> = { "math": 90, "english": 95 };
-print(scores["math"]);
+dict<str, int_64> scores = { "math": 90, "english": 95 };print(scores["math"]);
 ```
 
 ### 2.3 Set (`set<T>`)
 ```sfpp
-let languages: set<str> = { "Sulfur++", "Rust", "C++" };
-languages.add("Python");
+set<str> languages = { "Sulfur++", "Rust", "C++" };languages.add("Python");
 languages.remove("Rust");
 ```
 
@@ -65,12 +60,11 @@ languages.remove("Rust");
 Daripada membiarkan seluruh variabel rawan null-pointer, tipe nullable diidentifikasi secara eksplisit dengan `?`:
 
 ```sfpp
-let name: str? = null;
+str name = null;
 
 if name != null {
     print(name);
 }
 
 // Null Coalescing Operator (??)
-let value = name ?? "Unknown";
-```
+dyn value = name ?? "Unknown";```

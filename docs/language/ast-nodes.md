@@ -28,7 +28,7 @@ This document provides the formal mapping between the **EBNF Grammar Rules**, th
 | 16 | `NullCoalExpr` | `null_coalesce_expression` | `ExprPtr left`, `ExprPtr right`, `int line` | Null-coalescing `left ?? right` |
 | 17 | `ListLitExpr` | `list_literal` | `std::vector<ExprPtr> elements`, `int line` | List literal `[1, 2, 3]` |
 | 18 | `DictLitExpr` | `dict_literal` | `std::vector<std::pair<ExprPtr, ExprPtr>> pairs`, `int line` | Dictionary literal `{"k": v}` |
-| 19 | `LambdaExpr` | `lambda_expression` | `vector<pair<string, string>> params`, `string retType`, `StmtPtr body`, `int line` | Anonymous closure `fn(x) { ... }` |
+| 19 | `LambdaExpr` | `lambda_expression` | `vector<pair<string, string>> params`, `string retType`, `StmtPtr body`, `int line` | Anonymous closure `seq(x) { ... }` |
 | 20 | `NewExpr` | `new_expression` | `std::string className`, `std::vector<ExprPtr> args`, `int line` | Heap instantiation `new Class(args)` |
 | 21 | `TernaryExpr` | `ternary_expression` | `ExprPtr cond, thenExpr, elseExpr`, `int line` | Ternary conditional `cond ? then : else` |
 | 22 | `AddrOfExpr` | `unary_expression (&)` | `ExprPtr operand`, `int line` | Address-of operator `&x` in `unsafe` |
@@ -57,7 +57,7 @@ This document provides the formal mapping between the **EBNF Grammar Rules**, th
 | 12 | `StructDeclStmt` | `struct_declaration` | `string name`, `vector<pair<string, string>> fields`, `int line` | Struct definition |
 | 13 | `InterfaceDeclStmt` | `interface_declaration` | `string name`, `vector<FnDeclStmt> methods`, `int line` | Interface definition |
 | 14 | `ExprStmt` | `expression_statement` | `ExprPtr expr`, `int line` | Expression evaluated for side-effects |
-| 15 | `StreamOutStmt` | `stream_out_statement` | `ExprPtr target`, `ExprPtr value`, `int line` | Terminal stream output (`Terminal.Out << ...`) |
+| 15 | `StreamOutStmt` | `stream_out_statement` | `ExprPtr target`, `ExprPtr value`, `int line` | Terminal stream output (`Terminal.Out << ...`) — **deprecated** |
 | 16 | `ImportStmt` | `import_declaration` | `string pkg`, `string alias`, `vector<string> flags`, `int line` | Module import statement |
 | 17 | `ExportStmt` | `export_declaration` | `string alias`, `int line` | Module export declaration |
 | 18 | `ExposeStmt` | `expose_declaration` | `string name`, `string alias`, `int line` | Native FFI symbol exposure |

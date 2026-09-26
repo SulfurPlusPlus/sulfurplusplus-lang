@@ -1,0 +1,47 @@
+// std/fs.sfpp
+// Filesystem operations — CRUID-compliant wrapper using ffi.builtin().
+export this as std/fs;
+
+import std/ffi;
+
+seq _b(name) {
+    return ffi.builtin(name);
+}
+
+// CRUID operations
+seq read(path) {
+    return _b("io_readfile")(path);
+}
+seq write(path, content) {
+    _b("io_writefile")(path, content);
+}
+seq append(path, content) {
+    _b("io_appendfile")(path, content);
+}
+seq exists(path) {
+    return _b("io_fileexists")(path);
+}
+seq deleteFile(path) {
+    _b("io_deletefile")(path);
+}
+seq readLines(path) {
+    return _b("io_readlines")(path);
+}
+seq writeLines(path, lines) {
+    _b("io_writelines")(path, lines);
+}
+seq cwd() {
+    return _b("io_cwd")();
+}
+seq listDir(path) {
+    return _b("io_listdir")(path);
+}
+seq isDir(path) {
+    return _b("io_isdir")(path);
+}
+seq isFile(path) {
+    return _b("io_isfile")(path);
+}
+seq mkdir(path) {
+    _b("io_mkdir")(path);
+}

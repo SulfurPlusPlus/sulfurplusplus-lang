@@ -1,0 +1,45 @@
+import std/io as io;
+import std/hal as hal;
+import std/math as math;
+import std/bit as bit;
+import std/task as task;
+
+seq assert(cond, name) {
+    if (!cond) {
+        io.Terminal.Out << "FAIL: " << name << "\n";
+        throw "Assertion failed: " + name;
+    }
+    io.Terminal.Out << "PASS: " << name << "\n";
+}
+
+// --- HAL: unified GPIO API ---
+dyn led = hal.GPIO(13, hal.PinMode.Output);
+led.write(hal.State.High);
+assert(led.read() == hal.State.High, "GPIO write/read High");
+led.write(hal.State.Low);
+assert(led.read() == hal.State.Low, "GPIO write/read Low");
+
+// --- HAL: Python-like named-arg protocol API ---
+dyn bus = hal.I2C(bus_id: 0);
+bus.writeRegister(address: 0x68, reg: 0x3B, data: 0x01);
+assert(bus.readRegister(address: 0x68, reg: 0x3B) == 0x01, "I2C writeRegister/readRegister (named args)");
+
+// --- math: sensor range mapping ---
+assert(math.map(512, 0, 1023, 0, 100) == 50, "math.map(512,0,1023,0,100) == 50");
+assert(math.clamp(150, 0, 100) == 100, "math.clamp upper");
+assert(math.degrees(3.141592653589793) == 180.0, "math.degrees(pi) == 180");
+
+// --- bit: register manipulation (no arithmetic <<, uses native & | ~) ---
+assert(bit.mask(0xFF, 0x0F) == 0x0F, "bit.mask");
+assert(bit.xor(12, 10) == 6, "bit.xor(12,10) == 6");
+assert(bit.shiftLeft(1, 4) == 16, "bit.shiftLeft(1,4) == 16");
+assert(bit.testBit(10, 1) == true, "bit.testBit(10,1)");
+assert(bit.setBit(0, 3) == 8, "bit.setBit(0,3) == 8");
+
+// --- task: cooperative scheduler ---
+dyn fired = false;
+task.after(1, seq() { fired = true; });
+task.loop();
+assert(fired == true, "task.after fires through task.loop");
+
+io.Terminal.Out << "All HAL / task / bit tests passed!\n";

@@ -61,8 +61,7 @@ any
 ### 3.1 List
 
 ```sfpp
-var nums: list<int_64> = [1, 2, 3];
-nums[0];            // index access
+list<int_64> nums = [1, 2, 3];nums[0];            // index access
 nums.push(4);       // append
 len(nums);          // length
 ```
@@ -72,8 +71,7 @@ Lists are ordered, mutable, dynamically-sized sequences.
 ### 3.2 Dictionary
 
 ```sfpp
-var ages: dict<str, int_64> = {"alice": 30, "bob": 25};
-ages["alice"];       // key access
+dict<str, int_64> ages = {"alice": 30, "bob": 25};ages["alice"];       // key access
 ages["carol"] = 28; // insert/update
 ```
 
@@ -82,16 +80,14 @@ Dictionaries are unordered key-value maps. Keys must be hashable.
 ### 3.3 Set
 
 ```sfpp
-var s: set<int_64> = set{1, 2, 3};
-s.add(4);
+set<int_64> s = set{1, 2, 3};s.add(4);
 s.contains(2);      // true
 ```
 
 ### 3.4 Matrix
 
 ```sfpp
-var m: matrix<float_64> = [[1.0, 2.0], [3.0, 4.0]];
-m[0][1];            // 2.0
+matrix<float_64> m = [[1.0, 2.0], [3.0, 4.0]];m[0][1];            // 2.0
 ```
 
 ---
@@ -123,8 +119,8 @@ Interfaces define method contracts. A class implementing an interface must provi
 Any type may be suffixed with `?` to indicate it can hold `null`:
 
 ```sfpp
-var name: str? = null;     // OK
-var count: int_64 = null;  // Type error
+str name = null;     // OK
+int_64 count = null;// Type error
 ```
 
 Operations on nullable types require null-checking or the `??` operator.
@@ -140,7 +136,7 @@ Operations on nullable types require null-checking or the `??` operator.
 ## 7. Function Types
 
 ```sfpp
-var callback: fn(int_64, int_64) -> int_64 = fn(a, b) { return a + b; };
+seq(int_64, int_64) -> int_64 callback = seq(a, b) { return a + b; };
 ```
 
 Function types encode parameter types and return type.
@@ -162,8 +158,7 @@ Function types encode parameter types and return type.
 
 Narrowing conversions require explicit cast or conversion function:
 ```sfpp
-var x: int_32 = toInt32(bigValue);
-```
+int_32 x = toInt32(bigValue);```
 
 ### 8.3 String Conversion
 
@@ -187,9 +182,9 @@ Sulfur++ v0.1 uses **gradual typing**:
 When a variable is declared without a type annotation but with an initializer, the type is inferred from the initializer expression:
 
 ```sfpp
-let x = 42;          // inferred: int_64
-let y = 3.14;        // inferred: float_64
-let z = "hello";     // inferred: str
-let w = [1, 2, 3];   // inferred: list<int_64>
-let v = true;        // inferred: bool
+int x = 42;// inferred: int_64
+float y = 3.14;// inferred: float_64
+str z = "hello";// inferred: str
+list w = [1, 2, 3];// inferred: list<int_64>
+bool v = true;// inferred: bool
 ```

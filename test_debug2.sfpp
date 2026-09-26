@@ -2,8 +2,8 @@ import std/http as http;
 import std/io as io;
 
 io.Terminal.Out << "Before get" << io.Terminal.EOL;
-var opts = {};
+dyn opts = {};
 opts["method"] = "GET";
 io.Terminal.Out << "opts created: " << toStr(opts) << io.Terminal.EOL;
-var resp = http_request("https://httpbin.org/get", opts);
+dyn resp = http_request("https://httpbin.org/get", opts);
 io.Terminal.Out << "resp type: " << typeOf(resp) << io.Terminal.EOL;

@@ -17,9 +17,8 @@ spawn {
 ## 2. Asynchronous Functions (`async` / `await`)
 
 ```sfpp
-async fn fetchData(url: str) -> Result<Data, Error> {
-    let response = await http.get(url);
-    return response;
+async seq fetchData(url: str) -> Result<Data, Error> {
+    dyn response = await http.get(url);    return response;
 }
 ```
 
@@ -30,12 +29,10 @@ async fn fetchData(url: str) -> Result<Data, Error> {
 Komunikasi antar thread menggunakan Message Passing via Channels:
 
 ```sfpp
-let channel = Channel<int_64>();
-
+dyn channel = Channel<int_64>();
 spawn {
     channel.send(42);
 }
 
-let value = channel.receive();
-print(value);
+dyn value = channel.receive();print(value);
 ```

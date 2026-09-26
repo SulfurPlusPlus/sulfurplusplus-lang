@@ -1,6 +1,6 @@
 import std/io as io;
 
-fn assert(cond, name) {
+seq assert(cond, name) {
     if (!cond) {
         io.Terminal.Out << "FAIL: " << name << "\n";
         throw "Assertion failed: " + name;
@@ -9,33 +9,33 @@ fn assert(cond, name) {
 }
 
 // 1. Valid operator rules verified by Semantic Analyzer
-var a: int = 10;
-var b: int = 20;
-var c: int = a + b;
+int a = 10;
+int b = 20;
+int c = a + b;
 assert(c == 30, "int + int -> int");
 
-var f1: float = 3.5;
-var f2: float = a + f1;
+float f1 = 3.5;
+float f2 = a + f1;
 assert(f2 == 13.5, "int + float -> float");
 
-var f3: float = f1 + a;
+float f3 = f1 + a;
 assert(f3 == 13.5, "float + int -> float");
 
-var s1: str = "Sulfur";
-var s2: str = "++";
-var s3: str = s1 + s2;
+str s1 = "Sulfur";
+str s2 = "++";
+str s3 = s1 + s2;
 assert(s3 == "Sulfur++", "str + str -> str");
 
 // 2. Typed Function signature verification
-fn addNumbers(x: int, y: int) -> int {
+seq addNumbers(x: int, y: int) -> int {
     return x + y;
 }
 
-var sumRes: int = addNumbers(100, 200);
+int sumRes = addNumbers(100, 200);
 assert(sumRes == 300, "Typed function call and return analysis");
 
 // 3. Loop Scoping and Control Flow
-var loopCounter = 0;
+dyn loopCounter = 0;
 for (i in [1, 2, 3, 4, 5]) {
     if (i == 4) {
         break;

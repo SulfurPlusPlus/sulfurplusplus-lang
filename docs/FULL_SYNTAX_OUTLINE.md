@@ -18,7 +18,7 @@ Sulfur++ mendukung eksekusi berbasis blok dengan tanda kurung kurawal `{}` atau 
 * **Expression**: Konstruksi yang mengevaluasi suatu nilai (misal: `a + b`, `x := 5`, ternary `a ? b : c`).
 
 ### 1.4 Keywords & Identifiers
-* Keywords: `fn`, `def`, `let`, `var`, `const`, `if`, `elif`, `else`, `match`, `case`, `for`, `while`, `break`, `continue`, `pass`, `try`, `except`, `finally`, `raise`, `assert`, `import`, `from`, `as`, `class`, `self`, `this`, `super`, `global`, `nonlocal`, `with`, `async`, `await`, `yield`, `lambda`, `in`, `is`, `and`, `or`, `not`.
+* Keywords: `seq`, `def`, `let`, `var`, `const`, `if`, `elif`, `else`, `match`, `case`, `for`, `while`, `break`, `continue`, `pass`, `try`, `except`, `finally`, `raise`, `assert`, `import`, `from`, `as`, `class`, `self`, `this`, `super`, `global`, `nonlocal`, `with`, `async`, `await`, `yield`, `lambda`, `in`, `is`, `and`, `or`, `not`.
 * Identifiers: Huruf `[a-zA-Z_]` diikuti `[a-zA-Z0-9_]`.
 
 ---
@@ -27,18 +27,16 @@ Sulfur++ mendukung eksekusi berbasis blok dengan tanda kurung kurawal `{}` atau 
 
 ```sfpp
 // Variable assignment
-let x = 10;              // Immutable local
-var y = 20;              // Mutable local
+int x = 10;// Immutable local
+int y = 20;// Mutable local
 const MAX_LIMIT = 1000;   // Compile-time constant
 
 // Multiple assignment & Unpacking
-let (a, b, c) = (1, 2, 3);
-let [head, *tail] = [10, 20, 30, 40];
+dyn (a, b, c) = (1, 2, 3);
+dyn [head, *tail] = [10, 20, 30, 40];
 
 // Type annotations
-let name: str = "Sulfur++";
-let age: int_64 = 21;
-```
+str name = "Sulfur++";int_64 age = 21;```
 
 ---
 
@@ -112,7 +110,7 @@ while condition {
 
 ### 6.1 Function Signatures, `*args`, `**kwargs`
 ```sfpp
-fn process(data: str, *args, **kwargs) -> bool {
+seq process(data: str, *args, **kwargs) -> bool {
     return true;
 }
 ```
@@ -120,17 +118,13 @@ fn process(data: str, *args, **kwargs) -> bool {
 ### 6.2 Comprehensions
 ```sfpp
 // List Comprehension
-let squares = [x ** 2 for x in 0..10 if x % 2 == 0];
-
+list squares = [x ** 2 for x in 0..10 if x % 2 == 0];
 // Set Comprehension
-let unique_chars = {char for char in "sulfurplusplus"};
-
+dict unique_chars = {char for char in "sulfurplusplus"};
 // Dict Comprehension
-let char_map = {c: idx for (idx, c) in enumerate("sulfur")};
-
+dict char_map = {c: idx for (idx, c) in enumerate("sulfur")};
 // Generator Expression
-let gen = (x * 2 for x in 0..100);
-```
+dyn gen = (x * 2 for x in 0..100);```
 
 ---
 
@@ -156,10 +150,10 @@ class User {
     }
 
     // Special Dunder Methods
-    fn __str__() -> str { return f"User({self._name})"; }
-    fn __len__() -> int_64 { return len(self._name); }
-    fn __eq__(other: User) -> bool { return self._name == other._name; }
-    fn __add__(other: User) -> int_64 { return self.age + other.age; }
+    seq __str__() -> str { return f"User({self._name})"; }
+    seq __len__() -> int_64 { return len(self._name); }
+    seq __eq__(other: User) -> bool { return self._name == other._name; }
+    seq __add__(other: User) -> int_64 { return self.age + other.age; }
 }
 ```
 
@@ -171,7 +165,7 @@ class User {
 ```sfpp
 @log_execution
 @timing
-fn calculate() {
+seq calculate() {
     // ...
 }
 ```
@@ -179,8 +173,7 @@ fn calculate() {
 ### 9.2 Context Managers (`with / as`)
 ```sfpp
 with open("file.txt", "r") as f {
-    let content = f.read();
-}
+    dyn content = f.read();}
 ```
 
 ---
@@ -192,13 +185,12 @@ with open("file.txt", "r") as f {
 
 ### 10.2 Async & Concurrency
 ```sfpp
-async fn fetchData(url: str) -> str {
-    let data = await http.get(url);
-    return data;
+async seq fetchData(url: str) -> str {
+    dyn data = await http.get(url);    return data;
 }
 
 // Async Generator & Comprehension
-async fn number_stream() {
+async seq number_stream() {
     yield 42;
 }
 ```

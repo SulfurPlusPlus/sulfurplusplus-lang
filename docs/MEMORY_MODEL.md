@@ -80,11 +80,9 @@ Setiap objek heap memiliki header 16-byte untuk metadata runtime dan pelacakan G
 Operasi pointer langsung hanya diizinkan di dalam blok `unsafe`:
 
 ```sfpp
-let value: int_64 = 42;
-
+int_64 value = 42;
 unsafe {
-    let p: ptr<int_64> = &value;
-    *p = 100;
+    ptr<int_64> p = &value;    *p = 100;
 }
 ```
 

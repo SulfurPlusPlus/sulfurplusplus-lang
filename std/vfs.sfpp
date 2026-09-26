@@ -1,0 +1,67 @@
+// std/vfs.sfpp
+// Virtual Filesystem — in-memory file store with optional flush to real FS.
+// Provides a lightweight overlay (dict-backed) for caching, mocking, and
+// build-system intermediates without touching disk until vfs.flush().
+
+export this as std/vfs;
+import std/fs;
+
+// --- Internal store (in-memory dict: path -> content) ---
+dyn _store = {};
+
+// Write content to the virtual store.
+seq write(path, content) {
+    _store[path] = content;
+}
+
+// Read content from the virtual store; falls back to real FS if not cached.
+seq read(path) {
+    if (_store.has(path)) {
+        return _store[path];
+    }
+    return fs.read(path);
+}
+
+// Check if a path exists in the virtual store or real FS.
+seq exists(path) {
+    if (_store.has(path)) {
+        return true;
+    }
+    return fs.exists(path);
+}
+
+// deleteFile: Remove a path from the virtual store (does NOT delete from real FS).
+seq deleteFile(path) {
+    if (_store.has(path)) {
+        _store.remove(path);
+    }
+}
+
+// List all virtual paths (relative to virtual store root).
+seq list(prefix) {
+    dyn all = _store.keys();
+    if (prefix == null) {
+        return all;
+    }
+    dyn result = [];
+    dyn i = 0;
+    while (i < all.length()) {
+        if (all[i].startsWith(prefix)) {
+            result.push(all[i]);
+        }
+        i = i + 1;
+    }
+    return result;
+}
+
+// Flush all virtual entries to the real filesystem, then clear the store.
+seq flush() {
+    dyn keys = _store.keys();
+    dyn i = 0;
+    while (i < keys.length()) {
+        dyn k = keys[i];
+        fs.write(k, _store[k]);
+        i = i + 1;
+    }
+    _store = {};
+}

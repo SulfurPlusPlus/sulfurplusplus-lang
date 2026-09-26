@@ -22,7 +22,6 @@ struct Point {
 Instansiasi `struct` menggunakan nama struct diikuti oleh field initializer `{ key: value }`:
 
 ```sfpp
-let p = Point { x: 10.0, y: 20.0 };
-print(p.x);
+dyn p = Point { x: 10.0, y: 20.0 };print(p.x);
 print(p.y);
 ```

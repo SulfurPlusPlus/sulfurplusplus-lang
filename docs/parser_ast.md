@@ -84,7 +84,7 @@ struct PSSegment {
 | `StructDeclStmt` | `name`, `fields` (vector of name,type), `line` | Struct definition |
 | `InterfaceDeclStmt` | `name`, `methods` (FnDeclStmt), `line` | Interface definition |
 | `ExprStmt` | `ExprPtr expr`, `line` | Expression as statement |
-| `StreamOutStmt` | `ExprPtr target`, `ExprPtr value`, `line` | `Terminal.Out << value` |
+| `StreamOutStmt` | `ExprPtr target`, `ExprPtr value`, `line` | `Terminal.Out << value` — **deprecated** |
 | `ImportStmt` | `pkg`, `alias`, `flags` (vector), `line` | `import ... as ...` |
 | `ExportStmt` | `alias`, `line` | `export this as ...` |
 | `ExposeStmt` | `name`, `alias`, `line` | `expose "native" as alias` |
@@ -173,8 +173,8 @@ private:
 ```
 parse()                    // Entry point: parse all statements until EOF
   └─ parseStmt()           // Dispatch based on current token
-       ├─ Keywords: let/var/auto -> parseVarDecl()
-       ├─ fn              -> parseFnDecl()
+        ├─ dyn / type      -> parseStaticDecl() or parseDynDecl()
+        ├─ seq              -> parseFnDecl()
        ├─ class           -> parseClassDecl()
        ├─ struct          -> parseStructDecl()
        ├─ interface       -> parseInterfaceDecl()
@@ -227,7 +227,7 @@ Handles:
 - Primitive types: `int_64`, `float_64`, `bool`, `str`, `void`, etc.
 - Generic types: `list<int_32>`, `dict<str, int_64>`
 - Nullable: `str?`
-- `auto` for type inference
+- `dyn` for dynamic typing (type can change at runtime)
 
 #### Parameter Lists (`parseParamList()`)
 ```

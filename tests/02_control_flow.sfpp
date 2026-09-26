@@ -1,6 +1,6 @@
 import std/io as io;
 
-fn assert(cond, name) {
+seq assert(cond, name) {
     if (!cond) {
         io.Terminal.Out << "FAIL: " << name << "\n";
         throw "Assertion failed: " + name;
@@ -9,8 +9,8 @@ fn assert(cond, name) {
 }
 
 // If-Else
-var val = 10;
-var branch = 0;
+dyn val = 10;
+dyn branch = 0;
 if (val > 5) {
     branch = 1;
 } else {
@@ -19,8 +19,8 @@ if (val > 5) {
 assert(branch == 1, "If-else branch");
 
 // While loop
-var count = 0;
-var sum = 0;
+dyn count = 0;
+dyn sum = 0;
 while (count < 5) {
     sum = sum + count;
     count = count + 1;
@@ -28,23 +28,23 @@ while (count < 5) {
 assert(sum == 10, "While loop sum");
 
 // For-in loop
-var items = [10, 20, 30];
-var listSum = 0;
+dyn items = [10, 20, 30];
+dyn listSum = 0;
 for (x in items) {
     listSum = listSum + x;
 }
 assert(listSum == 60, "For-in loop sum");
 
 // C-style for loop
-var cSum = 0;
+dyn cSum = 0;
 for (var i = 1; i <= 4; i = i + 1) {
     cSum = cSum + i;
 }
 assert(cSum == 10, "C-style for loop sum");
 
 // Match statement
-var matched = 0;
-var target = 200;
+dyn matched = 0;
+dyn target = 200;
 match (target) {
     200 => { matched = 1; }
     404 => { matched = 2; }

@@ -1,0 +1,116 @@
+// Test: Print syntax comparison - Old (<<) vs New (function call)
+import std/io as io;
+
+seq assert(cond, name) {
+    if (!cond) {
+        io.Terminal.Out << "FAIL: " << name << "\n";
+        throw "Assertion failed: " + name;
+    }
+    io.Terminal.Out << "PASS: " << name << "\n";
+}
+
+// ============================================
+// OLD SYNTAX: io.Terminal.Out << "text" << io.Terminal.EOL
+// ============================================
+io.Terminal.Out << "=== OLD SYNTAX TESTS ===" << io.Terminal.EOL;
+
+// Test 1: Basic print with EOL
+io.Terminal.Out << "Test 1: Basic print with EOL" << io.Terminal.EOL;
+
+// Test 2: Multiple chained outputs
+io.Terminal.Out << "Test 2: " << "Multiple " << "chained " << "outputs" << io.Terminal.EOL;
+
+// Test 3: Print with variables
+dyn name = "Sulfur++";
+dyn version = 2;
+io.Terminal.Out << "Test 3: " << name << " v" << version << io.Terminal.EOL;
+
+// Test 4: Print with numbers
+io.Terminal.Out << "Test 4: " << 42 << " + " << 58 << " = " << (42 + 58) << io.Terminal.EOL;
+
+// Test 5: Print without EOL (no newline)
+io.Terminal.Out << "Test 5: No EOL -> ";
+io.Terminal.Out << "continued" << io.Terminal.EOL;
+
+// Test 6: Print boolean
+io.Terminal.Out << "Test 6: " << true << " / " << false << io.Terminal.EOL;
+
+// Test 7: Print null
+io.Terminal.Out << "Test 7: " << null << io.Terminal.EOL;
+
+// ============================================
+// NEW SYNTAX: Terminal.Out("text")
+// ============================================
+io.Terminal.Out << io.Terminal.EOL << "=== NEW SYNTAX TESTS ===" << io.Terminal.EOL;
+
+// Test 8: Basic print with function call
+Terminal.Out("Test 8: Basic print with function call");
+
+// Test 9: Print with variables (string concatenation)
+Terminal.Out("Test 9: " + name + " v" + version);
+
+// Test 10: Print with numbers
+Terminal.Out("Test 10: " + toStr(42) + " + " + toStr(58) + " = " + toStr(42 + 58));
+
+// Test 11: Print boolean
+Terminal.Out("Test 11: " + toStr(true) + " / " + toStr(false));
+
+// Test 12: Print null
+Terminal.Out("Test 12: " + toStr(null));
+
+// Test 13: Multiple separate calls
+Terminal.Out("Test 13: Line 1");
+Terminal.Out("Test 13: Line 2");
+Terminal.Out("Test 13: Line 3");
+
+// ============================================
+// COMPARISON TESTS
+// ============================================
+io.Terminal.Out << io.Terminal.EOL << "=== COMPARISON TESTS ===" << io.Terminal.EOL;
+
+// Test 14: Both produce same output
+io.Terminal.Out << "Test 14 (old): Same output test" << io.Terminal.EOL;
+Terminal.Out("Test 14 (new): Same output test");
+
+// Test 15: Mixed usage
+io.Terminal.Out << "Test 15 (old): Before" << io.Terminal.EOL;
+Terminal.Out("Test 15 (new): Between");
+io.Terminal.Out << "Test 15 (old): After" << io.Terminal.EOL;
+
+// Test 16: Error stream comparison
+io.Terminal.Err << "Test 16 (old error stream): Error message" << io.Terminal.EOL;
+Terminal.Err("Test 16 (new error stream): Error message");
+
+// Test 17: Warning stream comparison
+io.Terminal.Err << "Test 17 (old warn): Warning message" << io.Terminal.EOL;
+Terminal.Warn("Test 17 (new warn): Warning message");
+
+// ============================================
+// EDGE CASES
+// ============================================
+io.Terminal.Out << io.Terminal.EOL << "=== EDGE CASES ===" << io.Terminal.EOL;
+
+// Test 18: Empty string
+io.Terminal.Out << "Test 18 (old): [" << " << empty" << io.Terminal.EOL;
+Terminal.Out("Test 18 (new): []" + "");
+
+// Test 19: Special characters
+io.Terminal.Out << "Test 19 (old): Tab:\t Quote:\" Backslash:\\" << io.Terminal.EOL;
+Terminal.Out("Test 19 (new): Tab:\t Quote:\" Backslash:\\");
+
+// Test 20: Long string
+dyn longStr = "This is a very long string that tests the buffer handling of both old and new print methods to ensure they can handle larger outputs without issues.";
+io.Terminal.Out << "Test 20 (old): " << longStr << io.Terminal.EOL;
+Terminal.Out("Test 20 (new): " + longStr);
+
+// ============================================
+// SUMMARY
+// ============================================
+io.Terminal.Out << io.Terminal.EOL << "=== SUMMARY ===" << io.Terminal.EOL;
+io.Terminal.Out << "Old syntax: io.Terminal.Out << \"text\" << io.Terminal.EOL" << io.Terminal.EOL;
+io.Terminal.Out << "New syntax: Terminal.Out(\"text\")" << io.Terminal.EOL;
+io.Terminal.Out << io.Terminal.EOL << "Both syntaxes are supported!" << io.Terminal.EOL;
+io.Terminal.EOL;
+
+// Verify all tests completed
+assert(true, "All print syntax tests completed");

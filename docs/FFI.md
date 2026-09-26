@@ -10,9 +10,9 @@ Fungsi C native diimpor menggunakan blok `extern "C"`:
 
 ```sfpp
 extern "C" {
-    fn printf(format: ptr<char>, ...) -> int_32;
-    fn malloc(size: uint_64) -> ptr<void>;
-    fn free(ptr: ptr<void>);
+    seq printf(format: ptr<char>, ...) -> int_32;
+    seq malloc(size: uint_64) -> ptr<void>;
+    seq free(ptr: ptr<void>);
 }
 ```
 
@@ -21,7 +21,7 @@ extern "C" {
 ## 2. Calling C Functions
 
 ```sfpp
-fn main() {
+seq main() {
     unsafe {
         printf("Hello from C FFI\n");
     }

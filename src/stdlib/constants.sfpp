@@ -1,17 +1,22 @@
 export this as std/constants;
+import std/ffi;
 
-expose "SECOND" as SECOND;
-expose "MINUTE" as MINUTE;
-expose "HOUR" as HOUR;
-expose "DAY" as DAY;
-expose "WEEK" as WEEK;
+seq _b(name) {
+    return ffi.builtin(name);
+}
 
-expose "RUNTIME_VERSION" as RUNTIME_VERSION;
-expose "SULFUR_VERSION" as SULFUR_VERSION;
-expose "COMBUST_VERSION" as COMBUST_VERSION;
-expose "BUILD_MODE" as BUILD_MODE;
-expose "DEBUG_MODE" as DEBUG_MODE;
+dyn SECOND = _b("SECOND");
+dyn MINUTE = _b("MINUTE");
+dyn HOUR = _b("HOUR");
+dyn DAY = _b("DAY");
+dyn WEEK = _b("WEEK");
 
-expose "OBJ_NAME" as OBJ_NAME;
-expose "GET_ITEM" as GET_ITEM;
-expose "PROPS" as PROPS;
+dyn RUNTIME_VERSION = _b("RUNTIME_VERSION");
+dyn SULFUR_VERSION = _b("SULFUR_VERSION");
+dyn COMBUST_VERSION = _b("COMBUST_VERSION");
+dyn BUILD_MODE = _b("BUILD_MODE");
+dyn DEBUG_MODE = _b("DEBUG_MODE");
+
+dyn OBJ_NAME = _b("OBJ_NAME");
+dyn GET_ITEM = _b("GET_ITEM");
+dyn PROPS = _b("PROPS");

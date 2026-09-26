@@ -6,7 +6,8 @@
 #include <memory>
 #include "../include/lexer.hpp"
 #include "../include/parser.hpp"
-#include "../include/resolver.hpp"
+#include "../include/semantic/analyzer.hpp"
+#include "../include/error.hpp"
 #include "../include/version.hpp"
 
 // Simple JSON helper for LSP
@@ -136,8 +137,8 @@ private:
             auto toks = lex.tokenize();
             Parser parser(std::move(toks));
             auto ast = parser.parse();
-            Resolver resolver;
-            resolver.resolve(ast);
+            SemanticAnalyzer sem;
+            sem.analyze(ast, uri);
         } catch (const ParseError& e) {
             int line = std::max(0, e.line - 1);
             diagJson = "[{"
@@ -178,10 +179,10 @@ private:
         }
 
         std::string items = "["
-            "{\"label\":\"fn\",\"kind\":14,\"detail\":\"Function declaration\",\"insertText\":\"fn ${1:name}(${2:params}) {\\n\\t$0\\n}\"},"
+            "{\"label\":\"seq\",\"kind\":14,\"detail\":\"Function declaration\",\"insertText\":\"seq ${1:name}(${2:params}) {\\n\\t$0\\n}\"},"
             "{\"label\":\"let\",\"kind\":14,\"detail\":\"Immutable variable\",\"insertText\":\"let ${1:name} = ${2:value};\"},"
             "{\"label\":\"var\",\"kind\":14,\"detail\":\"Mutable variable\",\"insertText\":\"var ${1:name} = ${2:value};\"},"
-            "{\"label\":\"class\",\"kind\":7,\"detail\":\"Class definition\",\"insertText\":\"class ${1:Name} {\\n\\t+1>init;\\n\\tfn init(${2:params}) {\\n\\t\\t$0\\n\\t}\\n}\"},"
+            "{\"label\":\"class\",\"kind\":7,\"detail\":\"Class definition\",\"insertText\":\"class ${1:Name} {\\n\\t+1>init;\\n\\tseq init(${2:params}) {\\n\\t\\t$0\\n\\t}\\n}\"},"
             "{\"label\":\"struct\",\"kind\":7,\"detail\":\"Struct definition\",\"insertText\":\"struct ${1:Name} {\\n\\t${2:fields}\\n}\"},"
             "{\"label\":\"match\",\"kind\":14,\"detail\":\"Pattern matching\",\"insertText\":\"match (${1:expr}) {\\n\\t${2:pattern} => { $0 }\\n\\t_ => {}\\n}\"},"
             "{\"label\":\"defer\",\"kind\":14,\"detail\":\"Defer block (LIFO cleanup)\",\"insertText\":\"defer {\\n\\t$0\\n}\"},"

@@ -1,21 +1,25 @@
 // std/alias.sfpp
 export this as std/alias;
+import std/ffi;
+
+seq _b(name) {
+    return ffi.builtin(name);
+}
 
 import std/string as string;
 
-expose "__alias_register__" as __alias_register__;
+dyn __alias_register__ = _b("__alias_register__");
 
 class AliasAPI {
-    +1>init;
-    fn init() {}
+    seq AliasAPI() {}
 
-    fn create(pattern, expansion) {
-        var parenPos = string.indexOf(pattern, "(");
-        var name = pattern;
-        var argsPart = "";
+    seq create(pattern, expansion) {
+        dyn parenPos = string.indexOf(pattern, "(");
+        dyn name = pattern;
+        dyn argsPart = "";
         if (parenPos != -1) {
             name = string.slice(pattern, 0, parenPos);
-            var endParen = string.indexOf(pattern, ")");
+            dyn endParen = string.indexOf(pattern, ")");
             if (endParen != -1) {
                 argsPart = string.slice(pattern, parenPos + 1, endParen);
             }
@@ -25,4 +29,4 @@ class AliasAPI {
     }
 }
 
-var Alias = new AliasAPI();
+dyn Alias = new AliasAPI();

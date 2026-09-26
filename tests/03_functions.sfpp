@@ -1,6 +1,6 @@
 import std/io as io;
 
-fn assert(cond, name) {
+seq assert(cond, name) {
     if (!cond) {
         io.Terminal.Out << "FAIL: " << name << "\n";
         throw "Assertion failed: " + name;
@@ -9,30 +9,30 @@ fn assert(cond, name) {
 }
 
 // Basic function
-fn add(a, b) {
+seq add(a, b) {
     return a + b;
 }
 assert(add(15, 27) == 42, "add(15, 27) == 42");
 
 // Recursion (Fibonacci)
-fn fib(n) {
+seq fib(n) {
     if (n <= 1) { return n; }
     return fib(n - 1) + fib(n - 2);
 }
 assert(fib(7) == 13, "fib(7) == 13");
 
 // Closure
-fn makeAdder(x) {
-    return fn(y) {
+seq makeAdder(x) {
+    return seq(y) {
         return x + y;
     };
 }
-var add10 = makeAdder(10);
+dyn add10 = makeAdder(10);
 assert(add10(5) == 15, "Closure add10(5) == 15");
 
 // Defer test
-var deferFlag = 0;
-fn testDefer() {
+dyn deferFlag = 0;
+seq testDefer() {
     defer {
         deferFlag = 42;
     }

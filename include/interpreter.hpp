@@ -2,21 +2,36 @@
 #include <memory>
 #include <vector>
 #include <string>
+#include <map>
+#include <set>
 #include <unordered_map>
+#include <unordered_set>
+#include <optional>
 #include <iostream>
 #include "ast.hpp"
 #include "value.hpp"
 #include "environment.hpp"
+#include "gc.hpp"
 
 class Interpreter {
 public:
     explicit Interpreter(bool debugMode = false, bool forceJIT = false);
+    ~Interpreter();
 
     void run(const std::vector<StmtPtr>& stmts, const std::string& filepath = "");
     void injectBuiltinsIntoGlobal();
+    void registerVirtualFile(const std::string& path, const std::string& content);
+    std::optional<std::string> readVirtualFile(const std::string& path);
     void setStdout(std::ostream* out) { stdout_ = out; }
     void setStderr(std::ostream* err) { stderr_ = err; }
     void setStdin(std::istream* in)   { stdin_  = in; }
+    
+    void gcCollect(int generation = -1);
+    void gcMinorCollect();
+    void gcMajorCollect();
+    size_t gcYoungCount() const;
+    size_t gcOldCount() const;
+    size_t gcTotalTracked() const;
 
     struct StackFrame {
         std::string functionName;
@@ -33,6 +48,8 @@ private:
     std::vector<StackFrame> callStack_;
     int maxCallDepth_ = 500;
 
+    sulfur::GC& gc_;
+
     // Private registry for native builtins, not exposed globally to users
     ValuePtr builtinsRegistry_;
     bool debugMode_;
@@ -47,6 +64,11 @@ private:
     // Current file stack
     std::vector<std::string> fileStack_;
     std::string currentFile() const { return fileStack_.empty() ? "" : fileStack_.back(); }
+
+    std::unordered_map<std::string, std::string> virtualFiles_;
+    std::unordered_set<std::string> embeddedVirtualFiles_;
+    void writeVirtualFile(const std::string& path, const std::string& content, bool append = false);
+    std::vector<std::string> listVirtualFiles(const std::string& path) const;
 
     // Registry for modules that export themselves
     std::unordered_map<std::string, ValuePtr> exportedModules_;
@@ -90,6 +112,7 @@ private:
     void execDefer(const DeferStmt& s);
     void execTryCatch(const TryCatchStmt& s);
     void execMatch(const MatchStmt& s);
+    void execDestructure(const DestructureStmt& s);
 
     // Evaluate expression
     ValuePtr evalExpr(const Expr& e);
@@ -114,13 +137,28 @@ private:
     ValuePtr evalNew(const NewExpr& e);
     ValuePtr evalTernary(const TernaryExpr& e);
     ValuePtr evalDelete(const DeleteExpr& e);
+    ValuePtr evalMatchExpr(const MatchExpr& e);
+    ValuePtr evalRangeExpr(const RangeExpr& e);
+    ValuePtr evalTypeGuardExpr(const TypeGuardExpr& e);
+
+    // Pattern matching helpers
+    bool matchPattern(const ValuePtr& val, const ExprPtr& pattern);
+    bool checkTypeGuard(const ValuePtr& val, const std::string& typeName, const std::string& varName);
+    bool checkRange(const ValuePtr& val, const RangeExpr* range);
 
     // Function call helpers
     ValuePtr callFunction(std::shared_ptr<FunctionValue> fn,
                           std::vector<ValuePtr> args, int line);
+    ValuePtr callFunctionNamed(std::shared_ptr<FunctionValue> fn,
+                               std::vector<ValuePtr> args,
+                               std::map<std::string, ValuePtr> named, int line);
     ValuePtr callMethod(std::shared_ptr<ClassInstance> inst,
                         const std::string& name,
                         std::vector<ValuePtr> args, int line);
+    ValuePtr callMethodNamed(std::shared_ptr<ClassInstance> inst,
+                             const std::string& name,
+                             std::vector<ValuePtr> args,
+                             std::map<std::string, ValuePtr> named, int line);
 
 
 
@@ -161,5 +199,11 @@ private:
     std::unordered_map<int64_t, ValuePtr> virtualRAM_;
     std::unordered_map<int, int> gpioStates_;
     std::unordered_map<int, int> gpioModes_;
+    // I2C/SPI/UART/PWM simulation state (host only; embedded backend overrides)
+    std::unordered_map<int, std::unordered_map<int, std::unordered_map<int, int>>> i2cRegisters_; // bus -> (addr -> (reg -> val))
+    std::unordered_map<int, int> pwmDuty_;
     int64_t nextAddress_ = 0x1000;
+    
+    // GC root tracing
+    void traceRoots(std::unordered_set<sulfur::GCObject*>& visited);
 };

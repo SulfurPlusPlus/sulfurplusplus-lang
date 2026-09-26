@@ -1,7 +1,7 @@
 import std/io as io;
 import std/ffi as ffi;
 
-fn assert(cond, name) {
+seq assert(cond, name) {
     if (!cond) {
         io.Terminal.Out << "FAIL: " << name << "\n";
         throw "Assertion failed: " + name;
@@ -21,14 +21,14 @@ assert(ffi.sizeof("bool") == 1, "sizeof(bool) == 1 byte");
 
 // 2. Cross-platform Dynamic Library Loading and C ABI Function Invocation
 // Supports Windows (kernel32.dll / msvcrt.dll), Linux (libc.so.6 / libc.so), and macOS (libSystem.B.dylib)
-var libCandidates = ["kernel32.dll", "libc.so.6", "libc.so", "libSystem.B.dylib", "libm.so.6", "msvcrt.dll"];
-var loadedLib = null;
-var loadedName = "";
+dyn libCandidates = ["kernel32.dll", "libc.so.6", "libc.so", "libSystem.B.dylib", "libm.so.6", "msvcrt.dll"];
+dyn loadedLib = null;
+dyn loadedName = "";
 
 for (candidate in libCandidates) {
     if (loadedLib == null) {
         try {
-            var lib = ffi.load(candidate);
+            dyn lib = ffi.load(candidate);
             loadedLib = lib;
             loadedName = candidate;
         } catch (e) {
@@ -40,14 +40,14 @@ for (candidate in libCandidates) {
 assert(loadedLib != null, "Cross-platform system native library loaded: " + loadedName);
 
 // 3. Symbol resolution and invocation test
-var symFound = false;
-var funcNames = ["GetCurrentProcessId", "getpid", "abs", "time", "clock"];
+dyn symFound = false;
+dyn funcNames = ["GetCurrentProcessId", "getpid", "abs", "time", "clock"];
 for (fnName in funcNames) {
     if (!symFound) {
         try {
-            var sym = loadedLib.sym(fnName);
+            dyn sym = loadedLib.sym(fnName);
             if (sym != null) {
-                var res = ffi.callInt(sym, []);
+                dyn res = ffi.callInt(sym, []);
                 symFound = true;
                 io.Terminal.Out << "PASS: Resolved and called native symbol: " << fnName << "\n";
             }

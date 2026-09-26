@@ -1,0 +1,17 @@
+import std/io as io;
+import std/math as math;
+import std/bit as bit;
+
+io.Terminal.Out << "=== Sulfur++ Math & Bit Demo ===\n";
+
+// Map a 10-bit ADC reading (0..1023) to a 0..100% scale
+dyn reading = 512;
+dyn percent = math.map(reading, 0, 1023, 0, 100);
+io.Terminal.Out << "ADC " << reading << " -> " << percent << "%\n";
+
+// Bitwise register manipulation (Arduino-style)
+dyn reg = bit.mask(0xFF, 0x0F);// keep low nibble
+reg = bit.setBit(reg, 4);          // enable bit 4
+io.Terminal.Out << "reg = " << reg << "\n";
+io.Terminal.Out << "bit 4 set? " << bit.testBit(reg, 4) << "\n";
+io.Terminal.Out << "cleared bit 0 = " << bit.clearBit(reg, 0) << "\n";

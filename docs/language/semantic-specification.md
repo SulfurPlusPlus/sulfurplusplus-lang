@@ -142,10 +142,10 @@ class Animal {
     +1>init;
     ~1>cleanup;
 
-    fn init(name: str) {
+    seq init(name: str) {
         this.name = name;
     }
-    fn cleanup() {
+    seq cleanup() {
         // resource release
     }
 }
@@ -179,8 +179,8 @@ struct Point {
 ## 9. Closures & Environment Captures
 
 ```sfpp
-fn makeAdder(x: int_64) {
-    return fn(y: int_64) -> int_64 {
+seq makeAdder(x: int_64) {
+    return seq(y: int_64) -> int_64 {
         return x + y;
     };
 }
@@ -239,8 +239,7 @@ try {
 
 ```sfpp
 unsafe {
-    var raw: ptr<int_64> = &value;
-    *raw = 99;
+    ptr<int_64> raw = &value;    *raw = 99;
     delete raw;
 }
 ```
