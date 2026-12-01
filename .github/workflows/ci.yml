@@ -68,6 +68,11 @@ jobs:
           ctest --test-dir build --output-on-failure 2>&1 | tee ctest-win.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
+            if [ -f build/Testing/Temporary/LastTestsFailed.log ]; then
+              while IFS= read -r line; do
+                [ -n "$line" ] && echo "::error title=ctest failure::$line"
+              done < build/Testing/Temporary/LastTestsFailed.log
+            fi
             {
               echo "## Windows ctest failures"
               echo '```'
