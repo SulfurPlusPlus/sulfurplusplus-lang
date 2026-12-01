@@ -108,8 +108,33 @@ jobs:
           lib="libsulfur.so"
           if [ "$RUNNER_OS" = "Windows" ]; then ext=".exe"; lib="sulfur.dll"; fi
           if [ "$RUNNER_OS" = "macOS" ]; then lib="libsulfur.dylib"; fi
-          cp "build/sfpp$ext" "build/sfpm$ext" "build/sulfur-lsp$ext" "build/sulfur-debug$ext" "build/$lib" dist/bundle/
-          cp -r build/std dist/bundle/std
+
+          missing=""
+          for bin in sfpp sfpm sulfur-lsp sulfur-debug; do
+            if [ -f "build/$bin$ext" ]; then
+              cp "build/$bin$ext" dist/bundle/
+            else
+              missing="$missing $bin$ext"
+            fi
+          done
+          if [ ! -f "build/$lib" ]; then
+            lib="$(ls build/*.dll build/*.dylib build/*.so 2>/dev/null | head -1 || true)"
+          fi
+          if [ -n "$lib" ] && [ -f "$lib" ]; then
+            cp "$lib" dist/bundle/
+          else
+            missing="$missing runtime-library"
+          fi
+          if [ -d build/std ]; then
+            cp -r build/std dist/bundle/std
+          else
+            cp -r src/stdlib dist/bundle/std
+          fi
+          if [ -n "$missing" ]; then
+            echo "::error title=missing release files::$missing"
+            echo "::error title=build directory::$(ls -la build | tr '\n' '|')"
+            exit 1
+          fi
           (cd dist/bundle && tar -czf "../sfpp-$RUNNER_OS.tar.gz" .)
 
       - name: Upload Release Assets
