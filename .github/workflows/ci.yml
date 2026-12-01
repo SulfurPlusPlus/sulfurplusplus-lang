@@ -70,7 +70,12 @@ jobs:
           if [ "$status" -ne 0 ]; then
             if [ -f build/Testing/Temporary/LastTestsFailed.log ]; then
               while IFS= read -r line; do
-                [ -n "$line" ] && echo "::error title=ctest failure::$line"
+                [ -n "$line" ] || continue
+                name="${line#*:}"
+                name="${name%$'\r'}"
+                echo "::error title=ctest failure::$name"
+                detail="$(./build/sfpp.exe "tests/$name.sfpp" 2>&1 | grep -a -E 'error|FAIL|Assertion|Exception' | tail -2 | tr '\n' '|' | cut -c1-900)"
+                [ -n "$detail" ] && echo "::error title=$name failure::$detail"
               done < build/Testing/Temporary/LastTestsFailed.log
             fi
             {
