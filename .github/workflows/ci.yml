@@ -105,9 +105,9 @@ jobs:
           rm -rf dist
           mkdir -p dist/bundle
           ext=""
-          lib="libsulfur.so"
-          if [ "$RUNNER_OS" = "Windows" ]; then ext=".exe"; lib="sulfur.dll"; fi
-          if [ "$RUNNER_OS" = "macOS" ]; then lib="libsulfur.dylib"; fi
+          lib="build/libsulfur.so"
+          if [ "$RUNNER_OS" = "Windows" ]; then ext=".exe"; lib="build/sulfur.dll"; fi
+          if [ "$RUNNER_OS" = "macOS" ]; then lib="build/libsulfur.dylib"; fi
 
           missing=""
           for bin in sfpp sfpm sulfur-lsp sulfur-debug; do
@@ -117,7 +117,7 @@ jobs:
               missing="$missing $bin$ext"
             fi
           done
-          if [ ! -f "build/$lib" ]; then
+          if [ ! -f "$lib" ]; then
             lib="$(ls build/*.dll build/*.dylib build/*.so 2>/dev/null | head -1 || true)"
           fi
           if [ -n "$lib" ] && [ -f "$lib" ]; then
