@@ -37,6 +37,9 @@ static char* win_dlerror() {
     FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
                    NULL, err, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
                    buf, sizeof(buf), NULL);
+    // dlerror() consumes the error on POSIX; clear it here too so a successful
+    // GetProcAddress after a failed LoadLibrary is not reported as a failure.
+    SetLastError(0);
     return buf;
 }
 #define dlopen(path, flags) (void*)LoadLibraryA(path)
@@ -5308,23 +5311,32 @@ void Interpreter::registerBuiltins() {
         }
         // Fallback: try to resolve from the platform C library.
 #ifdef _WIN32
-        const char* libCandidates[] = {"msvcrt.dll", "ucrtbase.dll", "kernel32.dll"};
+        const char* libCandidates[] = {"ucrtbase.dll", "msvcrt.dll", "kernel32.dll"};
 #elif defined(__APPLE__)
         const char* libCandidates[] = {"/usr/lib/libSystem.B.dylib", "libSystem.B.dylib"};
 #else
         const char* libCandidates[] = {"libc.so.6", "libc.so"};
 #endif
-        void* libcHandle = nullptr;
-        for (const char* candidate : libCandidates) {
-            libcHandle = dlopen(candidate, RTLD_NOW | RTLD_LOCAL);
-            if (libcHandle) break;
+        const char* symbolAliases[] = {nullptr, nullptr};
+        if (name == "strlen") {
+#ifdef _WIN32
+            symbolAliases[0] = "_strlen";
+            symbolAliases[1] = "lstrlenA";
+#else
+            symbolAliases[0] = "strlen";
+#endif
         }
-        if (libcHandle) {
-            dlerror();
-            void* sym = dlsym(libcHandle, name.c_str());
-            char* err = dlerror();
-            if (!err && sym) {
-                return makeRawPtr(sym);
+        for (const char* candidate : libCandidates) {
+            void* libcHandle = dlopen(candidate, RTLD_NOW | RTLD_LOCAL);
+            if (!libcHandle) continue;
+            for (const char* symbolName : {name.c_str(), symbolAliases[0], symbolAliases[1]}) {
+                if (!symbolName) continue;
+                dlerror(); // clear stale loader errors (Windows GetLastError)
+                void* sym = dlsym(libcHandle, symbolName);
+                char* err = dlerror();
+                if (!err && sym) {
+                    return makeRawPtr(sym);
+                }
             }
         }
         throw RuntimeError("Unknown builtin: " + name);

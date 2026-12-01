@@ -226,7 +226,7 @@ assert(uartRecv != null, "UART write/read");
 Terminal.Out("=== SECTION 9: std/ffi ===");
 
 // Load shared library (cross-platform candidates)
-dyn libCandidates = ["libc.so.6", "libc.so", "libSystem.B.dylib", "msvcrt.dll", "kernel32.dll"];
+dyn libCandidates = ["libc.so.6", "libc.so", "libSystem.B.dylib", "/usr/lib/libSystem.B.dylib", "ucrtbase.dll", "msvcrt.dll", "kernel32.dll"];
 dyn libc = null;
 dyn libcName = "";
 for (candidate in libCandidates) {
@@ -241,8 +241,22 @@ for (candidate in libCandidates) {
 }
 assert(libc != null, "system C library loaded");
 
+// Resolve a string-length function (name differs slightly across runtimes).
+dyn lenSym = null;
+dyn lenSymNames = ["strlen", "_strlen", "lstrlenA"];
+for (symName in lenSymNames) {
+    if (lenSym == null) {
+        try {
+            lenSym = libc.sym(symName);
+        } catch (e) {
+            // try next symbol name
+        }
+    }
+}
+assert(lenSym != null, "string-length symbol resolved");
+
 // Call native functions
-dyn strlenLen = ffi.callInt(libc.sym("strlen"), ["Hello FFI"]);
+dyn strlenLen = ffi.callInt(lenSym, ["Hello FFI"]);
 assert(strlenLen == 9, "ffi.callInt strlen");
 
 // Load by header name (auto-detect library) - skip if not available
@@ -291,7 +305,18 @@ assert(closeResult == null, "ffi.close returns null");
 
 dyn libc3 = ffi.load(libcName);
 assert(libc3 != null, "ffi library cleanup leaves the loader usable");
-assert(ffi.callInt(libc3.sym("strlen"), ["abcdef"]) == 6, "library reloaded after close still resolves symbols");
+dyn lenSym3 = null;
+for (symName in lenSymNames) {
+    if (lenSym3 == null) {
+        try {
+            lenSym3 = libc3.sym(symName);
+        } catch (e) {
+            // try next symbol name
+        }
+    }
+}
+assert(lenSym3 != null, "reloaded library resolves the length symbol");
+assert(ffi.callInt(lenSym3, ["abcdef"]) == 6, "library reloaded after close still resolves symbols");
 libc3.close();
 
 // ============================================
