@@ -21,11 +21,11 @@ seq main() {
     
     // 3. Call via function pointers
     dyn msg = "Hello from raw call!";
-    ffi.callRaw(printf, [msg, "\n"], "int");
+    ffi.callInt(printf, [msg, "\n"]);
     
 // 4. Memory allocation
     io.Terminal.Out << "--- Memory ops ---" << io.Terminal.EOL;
-    dyn p = ffi.callRaw(malloc, [64], "ptr");
+    dyn p = ffi.callRaw(malloc, [64]);
     io.Terminal.Out << "malloc(64) = " << p << io.Terminal.EOL;
     
     // Write/read memory (strings) - address first, then offset
@@ -55,20 +55,20 @@ seq main() {
     
     ffi.callVoid(puts, ["Void return test"]);
     
-    dyn s = ffi.callStr(lib.sym("getenv"), ["PATH"]);
-    io.Terminal.Out << "getenv('PATH') = " << s << io.Terminal.EOL;
+    dyn envPath = ffi.callStr(lib.sym("getenv"), ["PATH"]);
+    io.Terminal.Out << "getenv('PATH') = " << envPath << io.Terminal.EOL;
     
     // 5. Library class methods
     io.Terminal.Out << "--- Library class ---" << io.Terminal.EOL;
     dyn m = lib.sym("malloc");
     dyn f = lib.sym("free");
-    dyn p = lib.call("malloc", [32], "ptr");
-    io.Terminal.Out << "lib.call malloc = " << p << io.Terminal.EOL;
-    lib.call("free", [p], "void");
+    dyn p2 = lib.call("malloc", [32], "ptr");
+    io.Terminal.Out << "lib.call malloc = " << p2 << io.Terminal.EOL;
+    lib.call("free", [p2], "void");
     
     // 6. String operations
     io.Terminal.Out << "--- String ops ---" << io.Terminal.EOL;
-    dyn strPtr = ffi.callRaw(lib.sym("strdup"), ["Hello FFI"], "ptr");
+    dyn strPtr = ffi.callRaw(lib.sym("strdup"), ["Hello FFI"]);
     dyn s2 = ffi.strRead(strPtr);
     io.Terminal.Out << "strRead: " << s2 << io.Terminal.EOL;
     ffi.callVoid(free, [strPtr]);

@@ -1,0 +1,71 @@
+import std/io;
+
+// Regression coverage for "function value outlives its declaring statement".
+// Each case previously dangled: FunctionValue held a raw pointer into the AST.
+
+seq assert(cond, name) {
+    if (!cond) {
+        Terminal.Out("FAIL: ", name);
+        throw "Assertion failed: " + name;
+    }
+    Terminal.Out("PASS: ", name);
+}
+
+// 1. Function declared inside a block that has already exited.
+dyn escaped = null;
+{
+    seq inner(x) {
+        return x * 2;
+    }
+    escaped = inner;
+}
+assert(escaped(21) == 42, "fn defined in exited block is callable");
+
+// 2. Same declaration statement executed twice (loop body).
+dyn results = [];
+dyn i = 0;
+while (i < 3) {
+    seq local(tag) {
+        return "ok" + toStr(tag);
+    }
+    results.push(local(i));
+    i = i + 1;
+}
+assert(results[0] == "ok0" && results[2] == "ok2", "fn decl in loop body re-executes");
+
+// 3. Class declared in a block, instantiated after the block exits.
+dyn Ctor = null;
+{
+    class Box {
+        v;
+        seq Box(start) { this.v = start; }
+        seq get() { return this.v; }
+        seq bump() { this.v = this.v + 1; return this.v; }
+    }
+    Ctor = Box;
+}
+dyn box = new Ctor(7);
+assert(box.get() == 7, "class from exited block constructs");
+assert(box.bump() == 8, "class method from exited block runs");
+
+// 4. Closure returned from a function (body must outlive the call).
+seq makeAdder(n) {
+    return seq(x) { return x + n; };
+}
+dyn add5 = makeAdder(5);
+dyn add9 = makeAdder(9);
+assert(add5(1) == 6, "returned closure keeps its body");
+assert(add9(1) == 10, "each closure captures its own environment");
+
+// 5. Lambdas stored in a collection and invoked much later.
+dyn fns = [];
+dyn k = 0;
+while (k < 3) {
+    dyn captured = k;
+    fns.push(seq(x) { return x + captured; });
+    k = k + 1;
+}
+assert(fns[0](100) == 100, "lambda in list keeps body (0)");
+assert(fns[2](100) == 102, "lambda in list keeps body (2)");
+
+Terminal.Out("All closure lifetime tests passed!");

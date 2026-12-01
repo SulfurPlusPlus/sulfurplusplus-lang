@@ -42,12 +42,13 @@
 - `emitDeclarations` called before `emitAllFunctions`
 - `@jit`-aware function filtering in `forwardDeclareAll` / `emitAllFunctions`
 - FFI call expressions (`dlopen`/`dlsym` runtime binding for imported modules)
-- Embedded support (Arduino/ESP32) - LLVM AOT to object files
-- Cross-compilation to real boards (ESP-IDF, AVR-GCC, flashing)
+- Embedded support (Arduino/ESP32) — LLVM AOT source + crt0/linker scripts in `src/llvm/` (backend disabled: `USE_LLVM=OFF`)
+- Cross-compilation to real boards (ESP-IDF, AVR-GCC, flashing) — not wired to the CLI yet
 
 ### CLI & Tooling
 - Install/uninstall scripts for Linux/macOS/Windows (with PATH management)
 - CLI flags: `--debug`, `--lang-constants`, `--tokens`, `--parse-only`, `--ast`, `--list-modules`, `--list-builtins`
+  - Note: only `--debug` is implemented so far; the introspection flags are accepted but currently no-ops.
 - Package manager (`sfpp -i` / `--install` / `--uninstall` / `--list-packages` / `--sync`)
 - Scoped package structure (`.sfpp/packages/<user>/<repo>/`)
 - Package manager dependency resolution + lockfile (`sfpp-lock.toml`, `--sync`, auto-update `sfpp-project.toml`)

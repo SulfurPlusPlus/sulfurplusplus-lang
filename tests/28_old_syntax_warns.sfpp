@@ -1,0 +1,41 @@
+// Test: the OLD stream operator (<<) is DEPRECATED but still WORKS.
+//
+// Documented behaviour under test:
+//   1. `Terminal.Out << "text" << Terminal.EOL` still executes and prints to
+//      stdout. It is NOT an error (contrary to an earlier, misleading test
+//      file claiming it should fail).
+//   2. The analyzer emits a W_DEPRECATED warning for every use (see
+//      src/core/semantic/analyzer.cpp). That warning is validated at the CTest
+//      level by the `deprecation_warning_emitted` test in CMakeLists.txt,
+//      which matches W_DEPRECATED in the toolchain output.
+//   3. The `<<` expression evaluates to the stream marker it started from, so
+//      chained uses (`a << b << c`) keep resolving to the same stream.
+//
+// This file therefore asserts the real behaviour: the program runs to
+// completion and the chaining contract holds.
+
+import std/io as io;
+
+dyn checks = 0;
+
+seq check(cond, name) {
+    checks = checks + 1;
+    if (!cond) {
+        Terminal.Out("FAIL: ", name);
+        throw "Assertion failed: " + name;
+    }
+    Terminal.Out("PASS: ", name);
+}
+
+// 1. Old syntax still executes (it must not abort the program).
+dyn r = io.Terminal.Out << "old stream operator still works" << io.Terminal.EOL;
+check(r == "<Terminal.Out>", "old << returns the originating stream marker for chaining");
+
+// 2. Terminal.EOL is the newline constant the old syntax appends.
+check(io.Terminal.EOL == "\n", "Terminal.EOL resolves to a newline");
+
+// 3. Mixing old and new syntax is allowed; both write to stdout.
+io.Terminal.Out << "second line via old operator" << io.Terminal.EOL;
+Terminal.Out("third line via new operator");
+
+Terminal.Out("All ", toStr(checks), " old-syntax checks passed (W_DEPRECATED expected)");

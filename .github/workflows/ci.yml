@@ -2,11 +2,12 @@ name: Sulfur++ CI / CD & Release Engine
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, 'v*' ]
   pull_request:
     branches: [ main, master ]
   release:
     types: [ published ]
+  workflow_dispatch:
 
 jobs:
   build-and-test:
@@ -53,34 +54,43 @@ jobs:
       - name: Run Test Suite (Linux / macOS)
         if: runner.os != 'Windows'
         run: |
-          ./build/combust tests/01_arithmetic.sfpp
-          ./build/combust tests/24_fuzzing_and_robustness.sfpp
+          ctest --test-dir build --output-on-failure
           ./build/sfpm test
+
+      - name: Run Test Suite (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          ctest --test-dir build --output-on-failure
+          .\build\sfpm.exe test
 
       - name: Run Performance Benchmarks (Linux / macOS)
         if: runner.os != 'Windows'
         run: |
           ./build/sfpm bench
 
-      - name: Run Test Suite (Windows)
-        if: runner.os == 'Windows'
-        run: |
-          .\build\combust.exe tests/01_arithmetic.sfpp
-          .\build\combust.exe tests/24_fuzzing_and_robustness.sfpp
-          .\build\sfpm.exe test
-
       - name: Run Performance Benchmarks (Windows)
         if: runner.os == 'Windows'
         run: |
           .\build\sfpm.exe bench
 
-      - name: Upload Release Binaries
+      - name: Package Release Bundle
         if: github.event_name == 'release'
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -e
+          rm -rf dist
+          mkdir -p dist/bundle
+          ext=""
+          lib="libsulfur.so"
+          if [ "$RUNNER_OS" = "Windows" ]; then ext=".exe"; lib="sulfur.dll"; fi
+          if [ "$RUNNER_OS" = "macOS" ]; then lib="libsulfur.dylib"; fi
+          cp "build/sfpp$ext" "build/sfpm$ext" "build/sulfur-lsp$ext" "build/sulfur-debug$ext" "build/$lib" dist/bundle/
+          cp -r build/std dist/bundle/std
+          (cd dist/bundle && tar -czf "../sfpp-$RUNNER_OS.tar.gz" .)
+
+      - name: Upload Release Assets
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
         with:
-          upload_url: ${{ github.event.release.upload_url }}
-          asset_path: ./build/combust
-          asset_name: sulfur-combust-${{ matrix.os }}
-          asset_content_type: application/octet-stream
+          tag_name: ${{ github.ref_name }}
+          files: dist/*.tar.gz

@@ -134,6 +134,11 @@ endif()
 add_executable(sfpp src/tools/combust.cpp src/tools/compiler.cpp)
 target_include_directories(sfpp PRIVATE include)
 target_link_libraries(sfpp PRIVATE sulfur)
+# `--compile` shells out to a C++ compiler and needs the headers even when the
+# build directory is outside the source tree. Bake the in-tree locations in.
+target_compile_definitions(sfpp PRIVATE
+    SFPP_SOURCE_INCLUDE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/include"
+    SFPP_SOURCE_STD_DIR="${CMAKE_CURRENT_SOURCE_DIR}/std")
 
 # -------------------------------------------------
 # sfpm executable (Package Manager)
@@ -155,6 +160,24 @@ target_link_libraries(sulfur-lsp PRIVATE sulfur)
 add_executable(sulfur-debug src/tools/debugger.cpp)
 target_include_directories(sulfur-debug PRIVATE include)
 target_link_libraries(sulfur-debug PRIVATE sulfur)
+
+# -------------------------------------------------
+# Relocatable runtime
+#
+# the executables link against libsulfur as a shared library. Bake an
+# origin-relative rpath so a staged bundle (exe + library + std/ in the same
+# folder) runs without LD_LIBRARY_PATH.
+# -------------------------------------------------
+if(APPLE)
+    set(_sfpp_rpath "@loader_path")
+elseif(UNIX)
+    set(_sfpp_rpath "$ORIGIN")
+endif()
+if(DEFINED _sfpp_rpath)
+    set_target_properties(sfpp sfpm sulfur-lsp sulfur-debug PROPERTIES
+        BUILD_RPATH "${_sfpp_rpath}"
+        INSTALL_RPATH "${_sfpp_rpath}")
+endif()
 
 # -------------------------------------------------
 # Copy stdlib
@@ -181,11 +204,70 @@ add_custom_target(run
 # -------------------------------------------------
 enable_testing()
 
-file(GLOB TEST_FILES "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.sfpp")
+# CONFIGURE_DEPENDS makes the build system re-run this glob whenever the
+# contents of tests/ change, so a newly added tests/NN_*.sfpp is picked up
+# automatically (no manual re-configure) and the suite can never silently
+# run a stale set of tests.
+file(GLOB TEST_FILES CONFIGURE_DEPENDS
+     "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.sfpp")
+list(SORT TEST_FILES)
+
+set(_registered_test_names "")
 foreach(TEST_PATH ${TEST_FILES})
     get_filename_component(TEST_NAME ${TEST_PATH} NAME_WE)
+    # Test names must be unique, otherwise one script would silently shadow
+    # another and the suite would quietly lose coverage.
+    if(TEST_NAME IN_LIST _registered_test_names)
+        message(FATAL_ERROR
+            "Duplicate CTest name '${TEST_NAME}' derived from ${TEST_PATH}. "
+            "Rename the script so its stem is unique.")
+    endif()
+    list(APPEND _registered_test_names ${TEST_NAME})
     add_test(NAME ${TEST_NAME}
              COMMAND sfpp ${TEST_PATH}
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 endforeach()
+
+list(LENGTH TEST_FILES _sfpp_test_count)
+message(STATUS "Registered ${_sfpp_test_count} Sulfur++ script test(s) from tests/*.sfpp")
+
+# ---------------------------------------------------------------------------
+# Deprecation-warning guard
+#
+# The old stream operator (`Terminal.Out << "text" << Terminal.EOL`) is a
+# WARNING (W_DEPRECATED), not an error: it still runs. The analyzer writes the
+# diagnostic to stderr (see src/core/semantic/analyzer.cpp), so we merge the
+# streams and match on the merged output. PASS_REGULAR_EXPRESSION makes the
+# test fail whenever W_DEPRECATED is absent, independently of the script's exit
+# code -- so removing the deprecation warning breaks this test.
+# ---------------------------------------------------------------------------
+if(WIN32)
+    add_test(NAME deprecation_warning_emitted
+             COMMAND cmd /C
+                     "\"$<TARGET_FILE:sfpp>\" \"${CMAKE_CURRENT_SOURCE_DIR}/tests/28_old_syntax_warns.sfpp\" 2>&1"
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+else()
+    add_test(NAME deprecation_warning_emitted
+             COMMAND sh -c
+                     "\"$<TARGET_FILE:sfpp>\" \"${CMAKE_CURRENT_SOURCE_DIR}/tests/28_old_syntax_warns.sfpp\" 2>&1"
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+endif()
+set_tests_properties(deprecation_warning_emitted PROPERTIES
+    PASS_REGULAR_EXPRESSION "W_DEPRECATED")
+
+# ---------------------------------------------------------------------------
+# Native compilation (`sfpp --compile`)
+#
+# Exercises the embed-source -> g++ -> run pipeline. Requires bash and a host
+# C++ compiler, so it is only registered on Unix-like hosts. The optional LLVM
+# AOT backend is disabled by default and is not covered here.
+# ---------------------------------------------------------------------------
+if(UNIX)
+    add_test(NAME native_compile_pipeline
+             COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/aot_test.sh"
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(native_compile_pipeline PROPERTIES
+        ENVIRONMENT "SFPP=$<TARGET_FILE:sfpp>"
+        LABELS "native")
+endif()
 

@@ -21,4 +21,4 @@ target = "host"
 opt-level = 2
 
 [toolchain]
-sfpp = "1.0.3"
+sfpp = "2.0.0"

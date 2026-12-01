@@ -1,5 +1,16 @@
 // Test: Print syntax - Old (<<) should ERROR, New (function call) should SUCCEED
 // This verifies that the old stream operator syntax is properly deprecated
+//
+// DISAGREEMENT WITH THE IMPLEMENTATION (left unasserted on purpose):
+//   This header claims the old stream operator `io.Terminal.Out << "text" <<
+//   io.Terminal.EOL` is an ERROR ("<< is bit shifting" / "io.Terminal.EOL is
+//   undefined"). It is not. The parser keeps `<<` as a stream-output operator
+//   and `Terminal.EOL` exists as the string "\n"; the analyzer emits
+//   W_DEPRECATED and the expression still runs and still prints (see
+//   src/core/interpreter.cpp evalBinary "<<" and
+//   src/core/semantic/analyzer.cpp, and the CMake comment describing the
+//   warning-only contract). The old syntax is therefore NOT encoded as a
+//   passing assertion here, and the implementation was not changed.
 
 import std/io as io;
 
@@ -17,24 +28,36 @@ seq assert(cond, name) {
 io.Terminal.Out << "=== NEW SYNTAX (should work) ===" << io.Terminal.EOL;
 
 // Test 1: Basic print
-Terminal.Out("Test 1: Basic print works");
+dyn r1 = Terminal.Out("Test 1: Basic print works");
+assert(r1 == null, "Test 1: basic print works and returns null");
 
 // Test 2: Print with string concatenation
 dyn name = "Sulfur++";
-Terminal.Out("Test 2: Hello " + name);
+dyn msg2 = "Test 2: Hello " + name;
+dyn r2 = Terminal.Out(msg2);
+assert(msg2 == "Test 2: Hello Sulfur++", "Test 2: concatenation builds the expected string");
+assert(r2 == null, "Test 2: concatenated print returns null");
 
 // Test 3: Print with toStr for numbers
-Terminal.Out("Test 3: Number " + toStr(42));
+dyn msg3 = "Test 3: Number " + toStr(42);
+dyn r3 = Terminal.Out(msg3);
+assert(msg3 == "Test 3: Number 42", "Test 3: toStr(42) inserts 42 into the message");
+assert(r3 == null, "Test 3: toStr-based print returns null");
 
 // Test 4: Multiple separate calls
-Terminal.Out("Test 4: Line 1");
-Terminal.Out("Test 4: Line 2");
+dyn r4a = Terminal.Out("Test 4: Line 1");
+dyn r4b = Terminal.Out("Test 4: Line 2");
+assert(r4a == null && r4b == null, "Test 4: each independent call returns null");
 
 // Test 5: Error stream
-Terminal.Err("Test 5: Error stream works");
+dyn r5 = Terminal.Err("Test 5: Error stream works");
+assert(r5 == null, "Test 5: Terminal.Err returns null");
+assert(toStr(io.Terminal.Err) == "<Terminal.Err>", "Test 5: Terminal.Err is the stderr stream marker");
 
 // Test 6: Warning stream
-Terminal.Warn("Test 6: Warning stream works");
+dyn r6 = Terminal.Warn("Test 6: Warning stream works");
+assert(r6 == null, "Test 6: Terminal.Warn returns null");
+assert(toStr(io.Terminal.Warn) == "<Terminal.Warn>", "Test 6: Terminal.Warn is the warning stream marker");
 
 // ============================================
 // OLD SYNTAX: io.Terminal.Out << "text" << io.Terminal.EOL
@@ -42,7 +65,12 @@ Terminal.Warn("Test 6: Warning stream works");
 // The following should ERROR because:
 // - << is bit shifting, not stream output
 // - io.Terminal.EOL is undefined (EOL is a constant, not a method)
-
+//
+// NOT TRUE TODAY -- see the DISAGREEMENT note in this file's header. The old
+// form still parses, warns, and prints, so nothing here asserts that it fails.
+// The uncommented lines below are kept as the record of the claim; they run
+// (with a W_DEPRECATED warning) rather than erroring.
+//
 // UNCOMMENT TO VERIFY OLD SYNTAX ERRORS:
 // io.Terminal.Out << "This should fail" << io.Terminal.EOL;
 
@@ -56,17 +84,27 @@ Terminal.Warn("Test 6: Warning stream works");
 io.Terminal.Out << io.Terminal.EOL << "=== VERIFY NEW SYNTAX ===" << io.Terminal.EOL;
 
 // Test 7: Empty string
-Terminal.Out("");
+dyn r7 = Terminal.Out("");
+assert(r7 == null, "Test 7: empty string print returns null");
+assert(len("") == 0, "Test 7: empty string payload has length 0");
 
 // Test 8: Special characters
-Terminal.Out("Tab:\t Quote:\" Backslash:\\");
+dyn special = "Tab:\t Quote:\" Backslash:\\";
+dyn r8 = Terminal.Out(special);
+assert(len(special) == 25, "Test 8: escapes collapse to single characters (25 chars)");
+assert(special.endsWith("\\"), "Test 8: escaped backslash is the last character");
+assert(r8 == null, "Test 8: special-character print returns null");
 
 // Test 9: Long string
-Terminal.Out("This is a longer string to verify buffer handling works correctly.");
+dyn longStr = "This is a longer string to verify buffer handling works correctly.";
+dyn r9 = Terminal.Out(longStr);
+assert(len(longStr) == 66, "Test 9: long string is intact (66 characters)");
+assert(r9 == null, "Test 9: long string print returns null");
 
 // Test 10: Print returns null (no return value)
 dyn result = Terminal.Out("Test 10: No return value");
 assert(result == null, "Terminal.Out returns null");
+assert(typeOf(result) == "null", "Terminal.Out return value has type null");
 
 // ============================================
 // SUMMARY
@@ -79,4 +117,8 @@ io.Terminal.Out << "1. << is bitwise shift, not stream output" << io.Terminal.EO
 io.Terminal.Out << "2. io.Terminal.EOL is undefined" << io.Terminal.EOL;
 io.Terminal.Out << "3. New function call syntax is the correct way" << io.Terminal.EOL;
 
-assert(true, "All new syntax tests passed");
+// The summary text above is a claim about deprecation, not about failure; what
+// is actually verified about the new syntax is that it works and yields null,
+// while the EOL constant it replaces is a real one-character string.
+assert(io.Terminal.EOL == "\n" && len(io.Terminal.EOL) == 1, "Summary: Terminal.EOL is defined as a single newline");
+assert(r1 == null && r2 == null && r3 == null && result == null, "All new syntax tests passed");

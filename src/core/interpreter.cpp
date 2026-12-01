@@ -95,7 +95,10 @@ static const std::string BASE64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
 
 static std::string base64_encode(const std::string& in) {
     std::string out;
-    int val = 0, valb = -6;
+    // Unsigned accumulator: character bytes pack into a 32-bit window, which would
+    // overflow a signed int (undefined behavior under -fsanitize=undefined).
+    unsigned int val = 0;
+    int valb = -6;
     for (unsigned char c : in) {
         val = (val << 8) + c;
         valb += 8;
@@ -113,10 +116,11 @@ static std::string base64_decode(const std::string& in) {
     std::string out;
     std::vector<int> T(256, -1);
     for (int i = 0; i < 64; i++) T[static_cast<unsigned char>(BASE64_CHARS[i])] = i;
-    int val = 0, valb = -8;
+    unsigned int val = 0;
+    int valb = -8;
     for (unsigned char c : in) {
         if (T[c] == -1) break;
-        val = (val << 6) + T[c];
+        val = (val << 6) + static_cast<unsigned int>(T[c]);
         valb += 6;
         if (valb >= 0) {
             out.push_back(char((val >> valb) & 0xFF));
@@ -253,6 +257,41 @@ static std::string sha256_hash(const std::string& input) {
     return std::string(buf);
 }
 
+// A field default is evaluated once, while the class body runs, so every
+// instance would otherwise share the same mutable container (`items = []` in a
+// class body gave all instances one list). Mutable aggregates are deep-copied
+// per instance; scalars, chars and strings are immutable and stay shared.
+ValuePtr cloneMutableDefault(const ValuePtr &v, int depth = 0) {
+  if (v.isNull() || depth > 32) return v;
+  if (v.isList()) {
+    auto out = std::make_shared<ListValue>();
+    for (const auto &e : v.asList()->elements)
+      out->elements.push_back(cloneMutableDefault(e, depth + 1));
+    return makeList(out);
+  }
+  if (v.isSet()) {
+    auto out = std::make_shared<SetValue>();
+    for (const auto &e : v.asSet()->elements)
+      out->elements.push_back(cloneMutableDefault(e, depth + 1));
+    return makeSet(out);
+  }
+  if (v.isDict()) {
+    auto out = std::make_shared<DictValue>();
+    for (const auto &kv : v.asDict()->pairs)
+      out->set(kv.first, cloneMutableDefault(kv.second, depth + 1));
+    return makeDict(out);
+  }
+  if (v.isStructInst()) {
+    auto src = v.asStructInst();
+    auto out = std::make_shared<StructInstance>();
+    out->def = src->def;
+    for (const auto &kv : src->fields)
+      out->fields[kv.first] = cloneMutableDefault(kv.second, depth + 1);
+    return makeStructInst(out);
+  }
+  return v;
+}
+
 } // anonymous namespace
 
 
@@ -369,6 +408,27 @@ void Interpreter::injectBuiltinsIntoGlobal() {
             globalEnv_->define(kv.first, kv.second, false);
         }
     }
+}
+
+ValuePtr Interpreter::evalREPLExpr(const Expr& expr) {
+    fileStack_.push_back("<repl>");
+    deferStack_.push_back({});
+    ValuePtr result;
+    try {
+        result = evalExpr(expr);
+    } catch (ReturnSignal &ret) {
+        result = ret.value;
+    } catch (...) {
+        fileStack_.pop_back();
+        deferStack_.pop_back();
+        throw;
+    }
+    // Execute deferred blocks in LIFO order
+    for (auto it = deferStack_.back().rbegin(); it != deferStack_.back().rend(); ++it)
+        execStmt(**it);
+    deferStack_.pop_back();
+    fileStack_.pop_back();
+    return result;
 }
 
 // --- Environment helpers
@@ -601,62 +661,61 @@ bool Interpreter::tryLoadNativeModule(const std::string& pkgName,
 // -----------------------------------------------------------------
 
 void Interpreter::execStmt(const Stmt &s) {
-  std::visit(
-      [&](const auto &node) {
-        using T = std::decay_t<decltype(node)>;
-        if constexpr (std::is_same_v<T, VarDeclStmt>)
-          execVarDecl(node);
-        else if constexpr (std::is_same_v<T, FnDeclStmt>)
-          execFnDecl(node);
-        else if constexpr (std::is_same_v<T, ClassDeclStmt>)
-          execClassDecl(node);
-        else if constexpr (std::is_same_v<T, StructDeclStmt>)
-          execStructDecl(node);
-        else if constexpr (std::is_same_v<T, InterfaceDeclStmt>)
-          execInterfaceDecl(node);
-        else if constexpr (std::is_same_v<T, BlockStmt>)
-          execBlock(node);
-        else if constexpr (std::is_same_v<T, IfStmt>)
-          execIf(node);
-        else if constexpr (std::is_same_v<T, WhileStmt>)
-          execWhile(node);
-        else if constexpr (std::is_same_v<T, ForStmt>)
-          execFor(node);
-        else if constexpr (std::is_same_v<T, ForCStyleStmt>)
-          execForCStyle(node);
-        else if constexpr (std::is_same_v<T, ReturnStmt>)
-          execReturn(node);
-        else if constexpr (std::is_same_v<T, ThrowStmt>)
-          execThrow(node);
-        else if constexpr (std::is_same_v<T, BreakStmt>)
-          throw BreakSignal{};
-        else if constexpr (std::is_same_v<T, ContinueStmt>)
-          throw ContinueSignal{};
-        else if constexpr (std::is_same_v<T, ExprStmt>)
-          evalExpr(*node.expr);
-        else if constexpr (std::is_same_v<T, StreamOutStmt>)
-          execStreamOut(node);
-
-        else if constexpr (std::is_same_v<T, ImportStmt>)
-          execImport(node);
-        else if constexpr (std::is_same_v<T, ExportStmt>)
-          execExport(node);
-        else if constexpr (std::is_same_v<T, ExposeStmt>)
-          execExpose(node);
-        else if constexpr (std::is_same_v<T, OverwriteStmt>)
-          execOverwrite(node);
-        else if constexpr (std::is_same_v<T, UnsafeStmt>)
-          execUnsafe(node);
-        else if constexpr (std::is_same_v<T, DeferStmt>)
-          execDefer(node);
-        else if constexpr (std::is_same_v<T, TryCatchStmt>)
-          execTryCatch(node);
-        else if constexpr (std::is_same_v<T, MatchStmt>)
-          execMatch(node);
-        else if constexpr (std::is_same_v<T, DestructureStmt>)
-          execDestructure(node);
-       },
-      s.data);
+    std::visit(
+        [&](const auto &node) {
+            using T = std::decay_t<decltype(node)>;
+            if constexpr (std::is_same_v<T, VarDeclStmt>)
+                execVarDecl(node);
+            else if constexpr (std::is_same_v<T, FnDeclStmt>)
+                execFnDecl(node);
+            else if constexpr (std::is_same_v<T, ClassDeclStmt>)
+                execClassDecl(node);
+            else if constexpr (std::is_same_v<T, StructDeclStmt>)
+                execStructDecl(node);
+            else if constexpr (std::is_same_v<T, InterfaceDeclStmt>)
+                execInterfaceDecl(node);
+            else if constexpr (std::is_same_v<T, BlockStmt>)
+                execBlock(node);
+            else if constexpr (std::is_same_v<T, IfStmt>)
+                execIf(node);
+            else if constexpr (std::is_same_v<T, WhileStmt>)
+                execWhile(node);
+            else if constexpr (std::is_same_v<T, ForStmt>)
+                execFor(node);
+            else if constexpr (std::is_same_v<T, ForCStyleStmt>)
+                execForCStyle(node);
+            else if constexpr (std::is_same_v<T, ReturnStmt>)
+                execReturn(node);
+            else if constexpr (std::is_same_v<T, ThrowStmt>)
+                execThrow(node);
+            else if constexpr (std::is_same_v<T, BreakStmt>)
+                throw BreakSignal{};
+            else if constexpr (std::is_same_v<T, ContinueStmt>)
+                throw ContinueSignal{};
+            else if constexpr (std::is_same_v<T, ExprStmt>)
+                evalExpr(*node.expr);
+            else if constexpr (std::is_same_v<T, StreamOutStmt>)
+                execStreamOut(node);
+            else if constexpr (std::is_same_v<T, ImportStmt>)
+                execImport(node);
+            else if constexpr (std::is_same_v<T, ExportStmt>)
+                execExport(node);
+            else if constexpr (std::is_same_v<T, ExposeStmt>)
+                execExpose(node);
+            else if constexpr (std::is_same_v<T, OverwriteStmt>)
+                execOverwrite(node);
+            else if constexpr (std::is_same_v<T, UnsafeStmt>)
+                execUnsafe(node);
+            else if constexpr (std::is_same_v<T, DeferStmt>)
+                execDefer(node);
+            else if constexpr (std::is_same_v<T, TryCatchStmt>)
+                execTryCatch(node);
+            else if constexpr (std::is_same_v<T, MatchStmt>)
+                execMatch(node);
+            else if constexpr (std::is_same_v<T, DestructureStmt>)
+                execDestructure(node);
+        },
+        s.data);
 }
 
 void Interpreter::execBlock(const BlockStmt &b,
@@ -922,14 +981,16 @@ void Interpreter::execFnDecl(const FnDeclStmt &s) {
   fn->paramDefaults.clear();
   for (auto &d : s.paramDefaults) fn->paramDefaults.push_back(d.get());
   fn->retType = s.retType;
-  fn->body = s.body.get();
+  // Share the AST body: the declaring statement stays intact (so a decl inside a
+  // loop can run again) and the closure keeps it alive after the AST is gone.
+  fn->body = s.body;
   fn->closure = currentEnv_;
   fn->definedInFile = currentFile();
   fn->decl = (void*)&s;
 
 #ifdef ENABLE_LLVM
   if (forceJIT_) {
-    tryCompileJIT(fn);
+      tryCompileJIT(fn);
   }
 #endif
 
@@ -941,7 +1002,48 @@ void Interpreter::execClassDecl(const ClassDeclStmt &s) {
   auto def = std::make_shared<ClassDef>();
   def->name = s.name;
   def->interfaces = s.interfaces;
+
+  // Resolve `class Derived : Base`. The parser keeps the whole heritage list in
+  // `superClass` + `interfaces`; whichever name resolves to a ClassDef in scope
+  // is the superclass, the rest stay as interfaces.
+  if (!s.superClass.empty()) {
+    ValuePtr baseVal = currentEnv_->has(s.superClass)
+                           ? currentEnv_->get(s.superClass, s.line)
+                           : makeNull();
+    if (baseVal.isClassDef()) {
+      auto baseDef = std::get<std::shared_ptr<ClassDef>>(baseVal.data);
+      if (baseDef.get() == def.get())
+        throw RuntimeError("Class '" + s.name + "' cannot inherit from itself",
+                           s.line, "E_SEMANTIC_401");
+      def->base = baseDef;
+    } else {
+      // A name that is not a known interface or class is silently downgraded
+      // nowhere: `class A : B` with B undefined, declared later, or already in
+      // the interface list is almost always a mistake, and silently producing a
+      // class with no base makes the real error surface much later.
+      bool knownInterface = interfaceNames_.count(s.superClass) > 0;
+      if (!knownInterface) {
+        throw RuntimeError(
+            "Cannot inherit from '" + s.superClass + "': it is not a class defined "
+            "before '" + s.name + "' (declare the base class first)",
+            s.line, "E_SEMANTIC_403");
+      }
+      def->interfaces.insert(def->interfaces.begin(), s.superClass);
+    }
+  }
+
   def->methods = std::make_shared<Environment>(currentEnv_);
+
+  // Lifecycle hooks: constructors ascending, destructors descending.
+  std::vector<LifecycleHook> ctors, dtors;
+  for (const auto &h : s.lifecycle)
+    (h.isDestructor ? dtors : ctors).push_back(h);
+  std::stable_sort(ctors.begin(), ctors.end(),
+                   [](const LifecycleHook &a, const LifecycleHook &b) { return a.order < b.order; });
+  std::stable_sort(dtors.begin(), dtors.end(),
+                   [](const LifecycleHook &a, const LifecycleHook &b) { return a.order > b.order; });
+  for (const auto &h : ctors) def->ctorHooks.push_back(h.name);
+  for (const auto &h : dtors) def->dtorHooks.push_back(h.name);
 
   for (auto &m : s.members) {
     if (auto *fn = std::get_if<FnDeclStmt>(&m->data)) {
@@ -951,10 +1053,28 @@ void Interpreter::execClassDecl(const ClassDeclStmt &s) {
       fv->paramDefaults.clear();
       for (auto &d : fn->paramDefaults) fv->paramDefaults.push_back(d.get());
       fv->retType = fn->retType;
-      fv->body = fn->body.get();
+      fv->body = fn->body;
       fv->closure = def->methods;
       fv->definedInFile = currentFile();
-      def->methods->define(fn->name, makeFn(fv), true);
+      // `seq init(...)` is the documented constructor name; `seq ClassName(...)`
+      // is the older spelling. Both are registered under the class name so that
+      // instantiation has exactly one place to look.
+      bool isCtor = fn->isConstructor || fn->name == s.name ||
+                    (fn->name == "init" && !fn->retType.size());
+      std::string registeredName = isCtor ? s.name : fn->name;
+      // Two constructors for one class means the later declaration silently
+      // replaced the earlier one; report it instead of picking a winner.
+      if (isCtor && def->methods->hasLocal(registeredName)) {
+        throw RuntimeError("Class '" + s.name + "' declares more than one constructor ('" +
+                               registeredName + "' and '" + fn->name +
+                               "'); keep exactly one of `seq init(...)` / `seq " + s.name + "(...)`",
+                           fn->line, "E_SEMANTIC_404");
+      }
+      def->methods->define(registeredName, makeFn(fv), true);
+      // Keep `init` reachable as a normal method name when it is a constructor,
+      // so `obj.init(...)` still resolves rather than throwing "not found".
+      if (isCtor && fn->name != registeredName)
+        def->methods->define(fn->name, makeFn(fv), true);
     } else if (auto *vd = std::get_if<VarDeclStmt>(&m->data)) {
       ValuePtr init = makeNull();
       if (vd->initializer)
@@ -967,6 +1087,70 @@ void Interpreter::execClassDecl(const ClassDeclStmt &s) {
   currentEnv_->define(s.name, makeClassDef(def), true);
 }
 
+// Shared class instantiation used by both `new C(...)` and `C(...)`.
+// Field defaults live in def->methods; the instance environment must shadow them
+// with an own copy so per-object assignment does not mutate the class.
+ValuePtr Interpreter::instantiateClass(const std::shared_ptr<ClassDef> &def,
+                                      std::vector<ValuePtr> args,
+                                      std::map<std::string, ValuePtr> named,
+                                      int line) {
+  auto inst = std::make_shared<ClassInstance>();
+  inst->def = def;
+  inst->members = std::make_shared<Environment>(def->methods);
+
+  // Fields declared by this class and by every ancestor.
+  for (auto d = def; d; d = d->base) {
+    for (auto &[fname, ftype] : d->fields) {
+      if (inst->members->hasLocal(fname)) continue;
+      ValuePtr initial = makeNull();
+      // Take the declared default (if any) from the class-level environment.
+      // It is copied per instance: the default was evaluated once when the
+      // class body ran, so sharing it let `a.items.push(x)` change `b.items`.
+      if (d->methods->hasLocal(fname)) initial = cloneMutableDefault(d->methods->get(fname));
+      inst->members->define(fname, initial, true);
+    }
+  }
+
+  // A lifecycle hook may name the same method (`+1>init;` alongside `seq init()`),
+  // so called functions are tracked and never run twice.
+  std::unordered_set<const FunctionValue*> called;
+  // Only this class's own constructor is invoked. A derived class does not
+  // implicitly inherit the base constructor — `new Q()` on a class with no
+  // constructor must not try to run `P(n)`.
+  auto findCtor = [&]() -> ValuePtr {
+    if (inst->members->hasLocal(def->name)) return inst->members->get(def->name, line);
+    if (def->methods->hasLocal(def->name)) return def->methods->get(def->name, line);
+    return makeNull();
+  };
+  {
+    ValuePtr ctor = findCtor();
+    if (ctor.isFn()) {
+      callMethodNamed(inst, def->name, args, named, line);
+      called.insert(ctor.asFn().get());
+    }
+  }
+
+  // Lifecycle constructor hooks, base-to-derived, each class's hooks in their
+  // declared (ascending) order. Hooks only count when the class chain itself
+  // declares them: using has() here walked into the global scope and bound a
+  // builtin of the same name instead of the hook.
+  std::vector<std::shared_ptr<ClassDef>> chain;
+  for (auto d = def; d; d = d->base) chain.push_back(d);
+  std::reverse(chain.begin(), chain.end());
+  for (const auto &d : chain) {
+    for (const auto &hook : d->ctorHooks) {
+      ValuePtr hv;
+      if (inst->members->hasLocal(hook)) hv = inst->members->get(hook, line);
+      else if (d->methods->hasLocal(hook)) hv = d->methods->get(hook, line);
+      if (!hv.isFn()) continue;
+      if (!called.insert(hv.asFn().get()).second) continue;
+      callMethodNamed(inst, hook, {}, {}, line);
+    }
+  }
+
+  return makeClassInst(inst);
+}
+
 void Interpreter::execStructDecl(const StructDeclStmt &s) {
   trace("StructDecl: " + s.name);
   auto def = std::make_shared<StructDef>();
@@ -977,7 +1161,9 @@ void Interpreter::execStructDecl(const StructDeclStmt &s) {
 
 void Interpreter::execInterfaceDecl(const InterfaceDeclStmt &s) {
   trace("InterfaceDecl: " + s.name);
-  // Interfaces are just declarations; no runtime action needed
+  // Interfaces are just declarations; no runtime action needed. The name is
+  // recorded so a heritage entry can tell a declared interface from a typo.
+  interfaceNames_.insert(s.name);
   currentEnv_->define(s.name, makeNull(), true);
 }
 
@@ -1311,6 +1497,26 @@ void Interpreter::execImport(const ImportStmt &s) {
               f.clear();
           }
       }
+
+      // 5. Extra search paths supplied by the embedder (e.g. `--compile`).
+      if (!loaded) {
+          for (const auto& dir : moduleSearchPaths_) {
+              for (const auto& ext : searchExtensions) {
+                  std::string candidate = (std::filesystem::path(dir) / (s.pkg + ext)).string();
+                  f.open(candidate);
+                  if (f) {
+                      path = candidate;
+                      std::ostringstream ss;
+                      ss << f.rdbuf();
+                      src = ss.str();
+                      loaded = true;
+                      break;
+                  }
+                  f.clear();
+              }
+              if (loaded) break;
+          }
+      }
   }
 
   if (!loaded) {
@@ -1439,49 +1645,69 @@ void Interpreter::execDefer(const DeferStmt &s) {
 }
 
 void Interpreter::execTryCatch(const TryCatchStmt &s) {
+  // C++/Java/Python order: try body, then catch body, then finally. Running
+  // finally first (the old behaviour) meant a catch block that used a resource
+  // closed by finally saw it already closed.
+  bool finallyRan = false;
   auto runFinally = [&]() {
+    if (finallyRan) return;
+    finallyRan = true;
     if (s.finallyBody) {
       try { execStmt(*s.finallyBody); } catch (...) {}
     }
   };
 
+  auto runCatch = [&](const std::string &message, const std::string &code,
+                      const std::string &hint, int64_t errLine) {
+    if (!s.catchBody) return;
+    // Build error dict and bind to catchVar
+    auto errDict = std::make_shared<DictValue>();
+    errDict->set("message", makeStr(message));
+    errDict->set("code",    makeStr(code));
+    errDict->set("hint",    makeStr(hint));
+    errDict->set("line",    makeInt(errLine));
+    auto catchEnv = std::make_shared<Environment>(currentEnv_);
+    catchEnv->define(s.catchVar, makeDict(errDict), true);
+    execBlock(*std::get_if<BlockStmt>(&s.catchBody->data), catchEnv);
+  };
+
   try {
     execStmt(*s.tryBody);
-    runFinally();
   } catch (const FatalError&) {
     // FatalError is always re-thrown - cannot be caught
     runFinally();
     throw;
   } catch (const SulfurError& err) {
-    runFinally();
-    // Print enhanced error information with optional hint
-    // Retrieve the source line for context if available (simple placeholder)
-    std::string srcLine = ""; // Could be filled with actual line retrieval logic
-    sulfur::printError(err, srcLine);
-    if (s.catchBody) {
-      // Build error dict and bind to catchVar
-      auto errDict = std::make_shared<DictValue>();
-      errDict->set("message", makeStr(err.what()));
-      errDict->set("code",    makeStr(err.code));
-      errDict->set("hint",    makeStr(err.hint));
-      errDict->set("line",    makeInt(err.line));
-      auto catchEnv = std::make_shared<Environment>(currentEnv_);
-      catchEnv->define(s.catchVar, makeDict(errDict), true);
-      execBlock(*std::get_if<BlockStmt>(&s.catchBody->data), catchEnv);
+    // A caught error is handled: printing the full diagnostic here made every
+    // handled failure (and every test assertion) dump an [ERROR] line. Only an
+    // error that this statement cannot handle is reported.
+    if (!s.catchBody) {
+      std::string srcLine = ""; // Could be filled with actual line retrieval logic
+      sulfur::printError(err, srcLine);
+      runFinally();
+      throw;
+    }
+    try {
+      runCatch(err.what(), err.code, err.hint, err.line);
+    } catch (...) {
+      // A return/break/continue or a new error from the catch body still has to
+      // run finally before it propagates.
+      runFinally();
+      throw;
     }
   } catch (const std::exception& ex) {
-    runFinally();
-    if (s.catchBody) {
-      auto errDict = std::make_shared<DictValue>();
-      errDict->set("message", makeStr(std::string(ex.what())));
-      errDict->set("code",    makeStr("E_RUNTIME_500"));
-      errDict->set("hint",    makeStr(""));
-      errDict->set("line",    makeInt(-1));
-      auto catchEnv = std::make_shared<Environment>(currentEnv_);
-      catchEnv->define(s.catchVar, makeDict(errDict), true);
-      execBlock(*std::get_if<BlockStmt>(&s.catchBody->data), catchEnv);
+    try {
+      runCatch(ex.what(), "E_RUNTIME_500", "", -1);
+    } catch (...) {
+      runFinally();
+      throw;
     }
+  } catch (...) {
+    // ReturnSignal / BreakSignal / ContinueSignal raised by the try body.
+    runFinally();
+    throw;
   }
+  runFinally();
 }
 
 void Interpreter::execMatch(const MatchStmt &s) {
@@ -1695,6 +1921,8 @@ ValuePtr Interpreter::evalExpr(const Expr &e) {
           return evalListLit(node);
         if constexpr (std::is_same_v<T, DictLitExpr>)
           return evalDictLit(node);
+        if constexpr (std::is_same_v<T, StructLitExpr>)
+          return evalStructLit(node);
         if constexpr (std::is_same_v<T, NewExpr>)
           return evalNew(node);
         if constexpr (std::is_same_v<T, TernaryExpr>)
@@ -1706,7 +1934,8 @@ ValuePtr Interpreter::evalExpr(const Expr &e) {
           fn->name = "<lambda>";
           fn->params = node.params;
           fn->retType = node.retType;
-          fn->body = node.body.get();
+          // Share the AST body so the lambda survives the enclosing statement's lifetime.
+          fn->body = node.body;
           fn->closure = currentEnv_;
           return makeFn(fn);
         }
@@ -2279,6 +2508,24 @@ ValuePtr Interpreter::evalCall(const CallExpr &e) {
 
   // Intercept MemberExpr for method calls
   if (auto *mem = std::get_if<MemberExpr>(&e.callee->data)) {
+    // `super.method(...)` calls the implementation in the nearest ancestor of
+    // the class that declares the currently running method. `super` is a
+    // contextual pseudo-variable: it exists only inside a class body, so it is
+    // resolved here rather than being a real binding that would shadow a
+    // user variable named super elsewhere.
+    if (auto *baseIdent = std::get_if<IdentExpr>(&mem->object->data)) {
+      if (baseIdent->name == "super" && !currentEnv_->has("super")) {
+        auto baseDef = superAncestor();
+        if (!baseDef)
+          throw RuntimeError("'super' used outside a class method with a base class",
+                             e.line, "E_SEMANTIC_402");
+        auto thisVal = currentEnv_->get("this", e.line);
+        if (!thisVal.isClassInst())
+          throw RuntimeError("'super' requires a 'this' instance", e.line, "E_SEMANTIC_402");
+        return callMethodOnDef(thisVal.asClassInst(), baseDef, mem->member,
+                               std::move(args), std::move(named), e.line);
+      }
+    }
     auto obj = evalExpr(*mem->object);
     if (obj.isNull() && mem->safe) return makeNull();
 
@@ -2309,10 +2556,9 @@ ValuePtr Interpreter::evalCall(const CallExpr &e) {
 
     if (obj.isClassInst()) {
       auto inst = obj.asClassInst();
-      if (inst->members->hasLocal(mem->member) || inst->members->has(mem->member)) {
-        return callMethodNamed(inst, mem->member, std::move(args), std::move(named), e.line);
-      }
-      throw RuntimeError("Method '" + mem->member + "' not found on " + inst->def->name, e.line);
+      // Ask callMethodNamed directly: it walks the inheritance chain, so the guard
+      // here must not pre-filter on the instance environment alone.
+      return callMethodNamed(inst, mem->member, std::move(args), std::move(named), e.line);
     }
     
     if (obj.isStructInst()) {
@@ -2342,25 +2588,8 @@ ValuePtr Interpreter::evalCall(const CallExpr &e) {
   }
 
   if (callee.isClassDef()) {
-    // Instantiate class
     auto def = std::get<std::shared_ptr<ClassDef>>(callee.data);
-    auto inst = std::make_shared<ClassInstance>();
-    inst->def = def;
-    inst->members = std::make_shared<Environment>(def->methods);
-
-     // Initialize fields with defaults
-    for (auto &[fname, ftype] : def->fields) {
-      if (!inst->members->hasLocal(fname))
-        inst->members->define(fname, makeNull(), true);
-    }
-
-    // Constructor: call seq ClassName() if it exists
-    std::string ctorName = def->name;
-    if (inst->members->has(ctorName)) {
-      callMethodNamed(inst, ctorName, args, named, e.line);
-    }
-
-    return makeClassInst(inst);
+    return instantiateClass(def, std::move(args), std::move(named), e.line);
   }
 
   if (callee.isStructDef()) {
@@ -2439,6 +2668,14 @@ ValuePtr Interpreter::callFunctionNamed(std::shared_ptr<FunctionValue> fn,
   auto callEnv = std::make_shared<Environment>(fn->closure);
 
   // --- Python-like argument binding (positional + named + defaults) ---
+  // Extra positional arguments are an error, not silently dropped: supplying
+  // more values than the function declares is almost always a caller bug.
+  if (args.size() > fn->params.size()) {
+    throw RuntimeError("Function '" + fn->name + "' takes " +
+                           std::to_string(fn->params.size()) + " argument(s) but " +
+                           std::to_string(args.size()) + " were given",
+                       line, "E_ARG_402", "Too many positional arguments.");
+  }
   std::set<size_t> positionalProvided;
   for (size_t i = 0; i < args.size() && i < fn->params.size(); i++)
     positionalProvided.insert(i);
@@ -2479,11 +2716,15 @@ ValuePtr Interpreter::callFunctionNamed(std::shared_ptr<FunctionValue> fn,
   ValuePtr result = makeNull();
 
   try {
-    auto *block = static_cast<Stmt *>(fn->body);
-    if (auto *b = std::get_if<BlockStmt>(&block->data))
-      execBlock(*b, callEnv);
-    else
-      execStmt(*block);
+    if (fn->body) {
+        auto *block = fn->body.get();
+        if (auto *b = std::get_if<BlockStmt>(&block->data))
+            execBlock(*b, callEnv);
+        else
+            execStmt(*block);
+    } else {
+        throw RuntimeError("Function body is null", line);
+    }
   } catch (ReturnSignal &ret) {
     result = ret.value;
   }
@@ -2503,12 +2744,85 @@ ValuePtr Interpreter::callMethodNamed(std::shared_ptr<ClassInstance> inst,
                                    std::vector<ValuePtr> args,
                                    std::map<std::string, ValuePtr> named, int line) {
   trace("Call: method '" + name + "' on " + inst->def->name);
-  if (!inst->members->has(name))
-    throw RuntimeError("Method '" + name + "' not found", line);
-  auto mv = inst->members->get(name);
+  // Search only the instance members and the class chain. Using has() here would
+  // walk into the global scope and let a builtin such as `get` or `read` shadow
+  // an inherited method (it then fails with "Function body is null").
+  ValuePtr mv;
+  bool found = false;
+  if (inst->members->hasLocal(name)) {
+    mv = inst->members->get(name);
+    found = true;
+  } else {
+    for (auto d = inst->def; d && !found; d = d->base) {
+      if (d->methods->hasLocal(name)) {
+        mv = d->methods->get(name);
+        found = true;
+      }
+    }
+  }
+  if (!found)
+    throw RuntimeError("Method '" + name + "' not found on " + inst->def->name, line);
   if (!mv.isFn())
     throw RuntimeError("'" + name + "' is not a method", line);
-  auto fn = mv.asFn();
+  return invokeMethodFn(inst, mv.asFn(), name, std::move(args), std::move(named), line);
+}
+
+// Resolve the class whose method is currently executing, so `super.x()` can
+// start its lookup at that class's parent. Walk the active environment chain
+// and find the first environment that IS some class's method environment in
+// this instance's heritage list; that class is the declaring one.
+std::shared_ptr<ClassDef> Interpreter::superAncestor() const {
+  if (!currentEnv_) return nullptr;
+  ValuePtr thisVal = makeNull();
+  try { thisVal = currentEnv_->get("this", -1); } catch (...) { return nullptr; }
+  if (!thisVal.isClassInst()) return nullptr;
+  auto inst = thisVal.asClassInst();
+
+  std::shared_ptr<Environment> env = currentEnv_;
+  while (env) {
+    for (auto d = inst->def; d; d = d->base) {
+      if (d->methods.get() == env.get()) return d->base;
+    }
+    env = env->parent();
+  }
+  return nullptr;
+}
+
+// Call `name` on `inst`, but start the lookup at class `start` instead of the
+// instance's most derived class. Only used by `super.x()`.
+ValuePtr Interpreter::callMethodOnDef(std::shared_ptr<ClassInstance> inst,
+                                     std::shared_ptr<ClassDef> start,
+                                     const std::string &name,
+                                     std::vector<ValuePtr> args,
+                                     std::map<std::string, ValuePtr> named, int line) {
+  for (auto d = start; d; d = d->base) {
+    if (d->methods->hasLocal(name)) {
+      ValuePtr mv = d->methods->get(name, line);
+      if (!mv.isFn())
+        throw RuntimeError("'" + name + "' is not a method", line);
+      return invokeMethodFn(inst, mv.asFn(), name, std::move(args), std::move(named), line);
+    }
+  }
+  throw RuntimeError("Method '" + name + "' not found in base class of " +
+                         inst->def->name,
+                     line);
+}
+
+ValuePtr Interpreter::invokeMethodFn(std::shared_ptr<ClassInstance> inst,
+                                    std::shared_ptr<FunctionValue> fn,
+                                    const std::string &name,
+                                    std::vector<ValuePtr> args,
+                                    std::map<std::string, ValuePtr> named, int line) {
+  // Inherited methods keep the closure of the class that declared them, so
+  // their body resolves through that class's environment. Bridge the instance
+  // fields in between so `this.x` inside an inherited method sees this object.
+  bool closureHasInstance = std::dynamic_pointer_cast<MethodScope>(fn->closure) != nullptr;
+  auto methodClosure = fn->closure;
+  if (methodClosure && !closureHasInstance && methodClosure.get() != inst->members.get()) {
+    auto bridged = std::make_shared<MethodScope>(methodClosure, inst);
+    fn = std::make_shared<FunctionValue>(*fn);
+    fn->closure = bridged;
+  }
 
   if (callStack_.size() >= (size_t)maxCallDepth_) {
     throw RuntimeError("Maximum recursion depth (" + std::to_string(maxCallDepth_) + ") exceeded", line, "E_RECURSION_LIMIT", "Check for base case in recursive method.");
@@ -2541,6 +2855,12 @@ ValuePtr Interpreter::callMethodNamed(std::shared_ptr<ClassInstance> inst,
   callEnv->define("this", makeClassInst(inst), false);
 
   // --- Python-like argument binding (positional + named + defaults) ---
+  if (args.size() > fn->params.size()) {
+    throw RuntimeError("Method '" + name + "' takes " +
+                           std::to_string(fn->params.size()) + " argument(s) but " +
+                           std::to_string(args.size()) + " were given",
+                       line, "E_ARG_402", "Too many positional arguments.");
+  }
   std::set<size_t> positionalProvided;
   for (size_t i = 0; i < args.size() && i < fn->params.size(); i++)
     positionalProvided.insert(i);
@@ -2577,11 +2897,15 @@ ValuePtr Interpreter::callMethodNamed(std::shared_ptr<ClassInstance> inst,
   currentEnv_ = callEnv;
   ValuePtr result = makeNull();
   try {
-    auto *block = static_cast<Stmt *>(fn->body);
-    if (auto *b = std::get_if<BlockStmt>(&block->data))
-      execBlock(*b, callEnv);
-    else
-      execStmt(*block);
+    if (fn->body) {
+        auto *block = fn->body.get();
+        if (auto *b = std::get_if<BlockStmt>(&block->data))
+            execBlock(*b, callEnv);
+        else
+            execStmt(*block);
+    } else {
+        throw RuntimeError("Function body is null", line);
+    }
   } catch (ReturnSignal &ret) {
     result = ret.value;
   }
@@ -2626,6 +2950,27 @@ ValuePtr Interpreter::evalIndex(const IndexExpr &e) {
   throw TypeError("Cannot index '" + obj.typeName() + "'", e.line);
 }
 
+// Bind a method read as a value to the instance it came from, so
+// `dyn f = c.get; f()` keeps its receiver. The copy is cheap (the body is a
+// shared_ptr) and must not disturb the class-level FunctionValue.
+ValuePtr Interpreter::bindMethodToInstance(std::shared_ptr<ClassInstance> inst,
+                                           std::shared_ptr<FunctionValue> fn) const {
+  if (!fn || !inst) return fn ? makeFn(fn) : makeNull();
+  auto bound = std::make_shared<FunctionValue>(*fn);
+  auto closure = fn->closure;
+  auto scope = closure && closure.get() != inst->members.get()
+                   ? std::make_shared<MethodScope>(closure, inst)
+                   : inst->members;
+  // `this`/`self` must be in scope when the detached function is later called:
+  // without them evalIdent falls back to the "module file path" meaning of
+  // `this` and a method body fails with "No method 'v' on str".
+  auto boundEnv = std::make_shared<Environment>(scope);
+  boundEnv->define("this", makeClassInst(inst), false);
+  boundEnv->define("self", makeClassInst(inst), false);
+  bound->closure = boundEnv;
+  return makeFn(bound);
+}
+
 ValuePtr Interpreter::evalMember(const MemberExpr &e) {
   auto obj = evalExpr(*e.object);
 
@@ -2660,9 +3005,28 @@ ValuePtr Interpreter::evalMember(const MemberExpr &e) {
 
   if (obj.isClassInst()) {
     auto inst = obj.asClassInst();
-    if (inst->members->hasLocal(e.member) || inst->members->has(e.member))
-      return inst->members->get(e.member, e.line);
-    // Return bound method
+    // Instance fields/methods first, then the class chain. Never fall through to
+    // the global scope: that is how a builtin named `get`/`read` used to shadow
+    // an inherited method and produce "Function body is null".
+    if (inst->members->hasLocal(e.member)) {
+      ValuePtr memberVal = inst->members->get(e.member, e.line);
+      // A field always wins; a method stored in the instance environment still
+      // needs to be bound to this instance when it escapes as a value.
+      if (memberVal.isFn())
+        return bindMethodToInstance(inst, memberVal.asFn());
+      return memberVal;
+    }
+    for (auto d = inst->def; d; d = d->base) {
+      if (d->methods->hasLocal(e.member)) {
+        ValuePtr memberVal = d->methods->get(e.member, e.line);
+        // A method read as a value (`dyn f = c.get;`) must keep its receiver,
+        // otherwise calling it later has no `this` and fails with
+        // "No method 'v' on str" (the file path leaked into this).
+        if (memberVal.isFn())
+          return bindMethodToInstance(inst, memberVal.asFn());
+        return memberVal;
+      }
+    }
     throw RuntimeError(
         "Member '" + e.member + "' not found on " + inst->def->name, e.line);
   }
@@ -2758,6 +3122,26 @@ ValuePtr Interpreter::evalDictLit(const DictLitExpr &e) {
   return makeDict(dv);
 }
 
+ValuePtr Interpreter::evalStructLit(const StructLitExpr &e) {
+  ValuePtr target = evalExpr(*e.typeExpr);
+  if (!target.isStructDef())
+    throw TypeError("Struct literal requires a struct type, got " + target.typeName(), e.line);
+  auto def = std::get<std::shared_ptr<StructDef>>(target.data);
+
+  auto inst = std::make_shared<StructInstance>();
+  inst->def = def;
+  // Start from the declared fields in declaration order, then apply named values.
+  for (auto &[fname, ftype] : def->fields)
+    inst->fields[fname] = makeNull();
+
+  for (auto &[fname, fexpr] : e.fields) {
+    if (!inst->fields.count(fname))
+      throw TypeError("Struct '" + def->name + "' has no field '" + fname + "'", e.line);
+    inst->fields[fname] = evalExpr(*fexpr);
+  }
+  return makeStructInst(inst);
+}
+
 ValuePtr Interpreter::evalNew(const NewExpr &e) {
   ValuePtr classDef;
   if (e.className.find('.') != std::string::npos) {
@@ -2793,17 +3177,7 @@ ValuePtr Interpreter::evalNew(const NewExpr &e) {
 
   if (classDef->isClassDef()) {
     auto def = std::get<std::shared_ptr<ClassDef>>(classDef->data);
-    auto inst = std::make_shared<ClassInstance>();
-    inst->def = def;
-    inst->members = std::make_shared<Environment>(def->methods);
-    for (auto &[fname, _] : def->fields) {
-      if (!inst->members->hasLocal(fname))
-        inst->members->define(fname, makeNull(), true);
-    }
-     // Constructor: call seq ClassName() if exists
-    if (inst->members->has(def->name))
-      callMethodNamed(inst, def->name, args, named, e.line);
-    return makeClassInst(inst);
+    return instantiateClass(def, std::move(args), std::move(named), e.line);
   }
 
   if (classDef->isStructDef()) {
@@ -2896,22 +3270,52 @@ ValuePtr Interpreter::evalDelete(const DeleteExpr &e) {
 
   if (!targetVal.isNull() && targetVal.isClassInst()) {
     auto inst = targetVal->asClassInst();
-    // Destructor: call seq ~ClassName() if it exists
-    std::string dtorName = "~" + inst->def->name;
-    if (inst->members->has(dtorName)) {
-      auto mv = inst->members->get(dtorName);
-      if (mv.isFn()) {
-        std::vector<ValuePtr> emptyArgs;
-        callMethod(inst, dtorName, emptyArgs, e.line);
+    auto def = inst->def;
+    bool ranHook = false;
+    bool ranDtor = false;
+    // A hook can be reachable through both the instance and an ancestor's class
+    // environment; each declared function runs at most once.
+    std::unordered_set<const FunctionValue*> dtorCalled;
+
+    // 1. Declared destructor hooks (`~N>method;`), derived-to-base. Only hooks
+    //    the class chain itself declares are considered: has() walked into the
+    //    global scope, so a hook named like a builtin (`~1>len;`) bound the
+    //    builtin and then failed with "Method 'len' not found".
+    for (auto d = def; d; d = d->base) {
+      for (const auto &hook : d->dtorHooks) {
+        ValuePtr hv;
+        if (inst->members->hasLocal(hook)) hv = inst->members->get(hook, e.line);
+        else if (d->methods->hasLocal(hook)) hv = d->methods->get(hook, e.line);
+        if (!hv.isFn()) continue;
+        if (!dtorCalled.insert(hv.asFn().get()).second) continue;
+        callMethodNamed(inst, hook, {}, {}, e.line);
+        ranHook = true;
       }
     }
-    // Fallback: call "cleanup" or "destroy" if present
-    for (const std::string method : {"cleanup", "destroy"}) {
-      if (inst->members->has(method)) {
-        auto mv = inst->members->get(method);
-        if (mv.isFn()) {
-          std::vector<ValuePtr> emptyArgs;
-          callMethod(inst, method, emptyArgs, e.line);
+
+    // 2. `seq ~ClassName()` destructors, derived-to-base, so a base destructor
+    //    sees its own fields still intact.
+    for (auto d = def; d; d = d->base) {
+      std::string dtorName = "~" + d->name;
+      ValuePtr mv;
+      if (inst->members->hasLocal(dtorName)) mv = inst->members->get(dtorName, e.line);
+      else if (d->methods->hasLocal(dtorName)) mv = d->methods->get(dtorName, e.line);
+      if (!mv.isFn()) continue;
+      if (!dtorCalled.insert(mv.asFn().get()).second) continue;
+      callMethodNamed(inst, dtorName, {}, {}, e.line);
+      ranDtor = true;
+    }
+
+    // 3. Fallback by convention, only when no explicit destructor ran.
+    //    (Previously `cleanup` was called even after `~Class`, double-cleanup.)
+    if (!ranHook && !ranDtor) {
+      for (const std::string &method : {"cleanup", "destroy", "destructor"}) {
+        if (inst->members->hasLocal(method)) {
+          ValuePtr mv = inst->members->get(method);
+          if (mv.isFn()) {
+            callMethodNamed(inst, method, {}, {}, e.line);
+            break;
+          }
         }
       }
     }
@@ -3199,7 +3603,7 @@ ValuePtr Interpreter::callBuiltinMethod(ValuePtr obj, const std::string &method,
           } else {
             printErr("[WARN] " + msg);
           }
-          return makeStr(stream);
+          return makeNull();
         }
       }
     }
@@ -4079,12 +4483,29 @@ void Interpreter::registerBuiltins() {
   });
   defNative("io_writefile", [this](std::vector<ValuePtr> args) -> ValuePtr {
     if (args.size() < 2) throw IOError("writefile requires path and content");
-    writeVirtualFile(args[0]->toString(), args[1]->toString());
+    std::string path = args[0]->toString();
+    // Embedded VFS (/emulated/sfpp/) is handled in memory; everything else is real disk I/O.
+    if (isEmulatedSfppPath(path)) {
+      writeVirtualFile(path, args[1]->toString());
+      return makeNull();
+    }
+    std::ofstream f(path, std::ios::binary);
+    if (!f) throw IOError("Cannot write to file: " + path);
+    f << args[1]->toString();
+    if (!f) throw IOError("Failed while writing to file: " + path);
     return makeNull();
   });
   defNative("io_appendfile", [this](std::vector<ValuePtr> args) -> ValuePtr {
     if (args.size() < 2) throw IOError("appendfile requires path and content");
-    writeVirtualFile(args[0]->toString(), args[1]->toString(), true);
+    std::string path = args[0]->toString();
+    if (isEmulatedSfppPath(path)) {
+      writeVirtualFile(path, args[1]->toString(), true);
+      return makeNull();
+    }
+    std::ofstream f(path, std::ios::binary | std::ios::app);
+    if (!f) throw IOError("Cannot append to file: " + path);
+    f << args[1]->toString();
+    if (!f) throw IOError("Failed while appending to file: " + path);
     return makeNull();
   });
   defNative("io_fileexists", [this](std::vector<ValuePtr> args) -> ValuePtr {
@@ -4860,6 +5281,11 @@ void Interpreter::registerBuiltins() {
     if (args.empty()) throw RuntimeError("ffi_sizeof requires a type name");
     std::string type = args[0]->toString();
     if (type == "int" || type == "int32") return makeInt(sizeof(int32_t));
+    if (type == "int64" || type == "long" || type == "int64_t") return makeInt(sizeof(int64_t));
+    if (type == "uint" || type == "uint32") return makeInt(sizeof(uint32_t));
+    if (type == "uint64" || type == "uint64_t") return makeInt(sizeof(uint64_t));
+    if (type == "uint16") return makeInt(sizeof(uint16_t));
+    if (type == "uint8") return makeInt(sizeof(uint8_t));
     if (type == "int16" || type == "short") return makeInt(sizeof(int16_t));
     if (type == "int8" || type == "char") return makeInt(sizeof(int8_t));
     if (type == "float" || type == "float64" || type == "double") return makeInt(sizeof(double));

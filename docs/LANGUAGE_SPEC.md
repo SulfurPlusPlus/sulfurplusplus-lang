@@ -294,7 +294,7 @@ Source -> Lexer -> Parser -> AST -> Resolver -> LLVM IR -> Binary
 ## 35. Tooling
 Formatter, linter, Language Server (LSP), REPL, debugger, package manager, build system.
 ```sfpp
-combust script.sfpp --debug
+sfpp script.sfpp --debug
 ```
 
 ## 36. Advanced Language Features

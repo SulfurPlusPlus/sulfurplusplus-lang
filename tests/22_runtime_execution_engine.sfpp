@@ -73,8 +73,11 @@ try {
 }
 
 assert(tryCatchLog[0] == "try_start", "Try-catch sequence 1");
-assert(tryCatchLog[1] == "finally_inner", "Finally guarantees execution upon try exit");
-assert(tryCatchLog[2] == "caught_inner", "Catch inner block executed");
+// Language order is try body -> catch body -> finally (C++/Java/Python). The
+// old implementation ran finally first, which made a catch block observe a
+// resource the finally had already released; this test used to encode that.
+assert(tryCatchLog[1] == "caught_inner", "Catch inner block executed before finally");
+assert(tryCatchLog[2] == "finally_inner", "Finally runs after the catch body");
 assert(tryCatchLog[3] == "caught_outer", "Re-throw propagated to outer caller");
 
 // 5. Method Dispatch & Class Instance State

@@ -17,13 +17,14 @@ using ValuePtr = Value;
 
 struct Environment;
 class Expr;
+class Stmt;
 
 struct FunctionValue : public sulfur::GCObject {
     std::string name;
     std::vector<std::pair<std::string,std::string>> params;
     std::vector<Expr*> paramDefaults;
     std::string retType;
-    void* body;
+    std::shared_ptr<Stmt> body;
     void* decl = nullptr;
     std::shared_ptr<Environment> closure;
     bool isNative = false;
@@ -38,8 +39,13 @@ struct FunctionValue : public sulfur::GCObject {
 struct ClassDef : public sulfur::GCObject {
     std::string name;
     std::vector<std::string> interfaces;
+    // Superclass for `class Derived : Base`; null when there is none.
+    std::shared_ptr<ClassDef> base;
     std::shared_ptr<Environment> methods;
     std::vector<std::pair<std::string,std::string>> fields;
+    // Lifecycle hooks, sorted: ctors ascending by order, dtors descending.
+    std::vector<std::string> ctorHooks;
+    std::vector<std::string> dtorHooks;
 
     void mark() override;
     void trace(std::unordered_set<sulfur::GCObject*>& visited) override;

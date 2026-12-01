@@ -40,8 +40,7 @@ seq noReturn() {
 // Test new syntax works
 assert(add(2, 3) == 5, "seq function with return type");
 assert(greet("Sulfur") == "Hello, Sulfur!", "seq function with str return");
-noReturn();
-assert(true, "seq function with no return");
+assert(noReturn() == null, "seq function with no return");
 
 // ============================================
 // SECTION 2: VARIABLE DECLARATION
@@ -71,13 +70,15 @@ assert(dynamicVar == true, "dynamic variable reassignment");
 Terminal.Out("=== SECTION 3: Print Syntax ===");
 
 // NEW SYNTAX: Terminal.Out("text")
-Terminal.Out("New syntax: Terminal.Out() works");
+dyn newSyntaxResult = Terminal.Out("New syntax: Terminal.Out() works");
 
 // OLD SYNTAX: io.Terminal.Out << "text" << io.Terminal.EOL
-io.Terminal.Out << "Old syntax: << operator still works" << io.Terminal.EOL;
+dyn oldSyntaxResult = io.Terminal.Out << "Old syntax: << operator still works" << io.Terminal.EOL;
 
 // Both should work (backward compatibility)
-assert(true, "both print syntaxes work");
+assert(toStr(oldSyntaxResult) == "<Terminal.Out>", "old print syntax yields the stdout marker");
+assert(newSyntaxResult == null, "new print syntax returns null");
+assert(io.Terminal.EOL == "\n", "both print syntaxes share the newline EOL constant");
 
 // ============================================
 // SECTION 4: FOR LOOP SYNTAX
@@ -110,6 +111,10 @@ assert(rangeSum == 10, "range-based for loop");
 // ============================================
 Terminal.Out("=== SECTION 5: Classes & OOP ===");
 
+// Observation flags: the class body only proves itself through side effects.
+dyn animalCtorArgs = null;
+dyn animalDtorRan = false;
+
 class Animal {
     name;
     age;
@@ -118,11 +123,12 @@ class Animal {
     seq Animal(n, a) {
         this.name = n;
         this.age = a;
+        animalCtorArgs = [n, a];
     }
     
     // Destructor: seq ~ClassName()
     seq ~Animal() {
-        // cleanup
+        animalDtorRan = true;
     }
     
     seq speak() -> str {
@@ -137,8 +143,12 @@ class Animal {
 dyn dog = new Animal("Buddy", 5);
 assert(dog.speak() == "Buddy makes a sound", "class method call");
 dog.describe();
+assert(typeOf(dog) == "instance", "constructor builds an instance");
+assert(dog.name == "Buddy" && dog.age == 5, "constructor binds positional arguments to fields");
+assert(animalCtorArgs[0] == "Buddy" && animalCtorArgs[1] == 5, "constructor body received both arguments");
+assert(animalDtorRan == false, "destructor has not run before delete");
 delete dog;
-assert(true, "constructor and destructor");
+assert(animalDtorRan == true, "destructor runs on delete");
 
 // ============================================
 // SECTION 6: std/fs - Physical File System
@@ -155,6 +165,7 @@ assert(content == "Hello from Sulfur++!", "fs.read");
 fs.append("/tmp/test_sulfur.txt", "\nSecond line");
 dyn updated = fs.read("/tmp/test_sulfur.txt");
 assert(updated != content, "fs.append");
+assert(len(updated) == len(content) + 12, "fs.append adds exactly the appended bytes");
 
 fs.deleteFile("/tmp/test_sulfur.txt");
 assert(!fs.exists("/tmp/test_sulfur.txt"), "fs.deleteFile");
@@ -174,6 +185,7 @@ assert(vfsContent == "{\"temp\": 25.5}", "vfs.read");
 dyn vfsFiles = vfs.list(null);
 dyn vfsFileCount = len(vfsFiles);
 assert(vfsFileCount > 0, "vfs.list");
+assert(vfsFiles[0] == "/cache/data.json", "vfs.list reports the written path");
 
 vfs.deleteFile("/cache/data.json");
 assert(!vfs.exists("/cache/data.json"), "vfs.deleteFile");
@@ -189,6 +201,7 @@ led.write(hal.State.High);
 assert(led.read() == hal.State.High, "GPIO write/read High");
 led.write(hal.State.Low);
 assert(led.read() == hal.State.Low, "GPIO write/read Low");
+assert(hal.State.High == 1 && hal.State.Low == 0, "GPIO state enum values are High=1/Low=0");
 
 // I2C (simulated on host)
 dyn i2c = hal.I2C(0);
@@ -220,14 +233,20 @@ dyn strlenLen = ffi.callInt(libc.sym("strlen"), ["Hello FFI"]);
 assert(strlenLen == 9, "ffi.callInt strlen");
 
 // Load by header name (auto-detect library) - skip if not available
+// Either outcome is acceptable, but exactly one of them must happen: a
+// Library instance, or a thrown error. Asserting "not null" alone could never
+// fail because the branch is only entered when it was already non-null.
 dyn libc2 = null;
+dyn headerLoadFailed = false;
 try {
     libc2 = ffi.loadHeader("c");
 } catch (e) {
     // Header loading may fail on some systems, that's OK
+    headerLoadFailed = true;
 }
+assert((libc2 != null) != headerLoadFailed, "ffi.loadHeader either returns a library or throws");
 if (libc2 != null) {
-    assert(libc2 != null, "ffi.loadHeader");
+    assert(ffi.callInt(libc2.sym("strlen"), ["abc"]) == 3, "ffi.loadHeader handle resolves libc symbols");
 }
 
 // Memory operations
@@ -239,12 +258,25 @@ assert(strContent == "Hello", "ffi.strRead");
 assert(ffi.sizeof("int") == 4, "ffi.sizeof int");
 assert(ffi.sizeof("ptr") > 0, "ffi.sizeof ptr");
 
-// Builtin lookup
+// Builtin lookup: interpreter builtins come back as callable seq values,
+// libc fallbacks come back as a raw symbol pointer.
 dyn builtinStrlen = ffi.builtin("strlen");
 assert(builtinStrlen != null, "ffi.builtin lookup");
+assert(typeOf(builtinStrlen) == "ptr", "ffi.builtin falls back to the libc symbol pointer");
 
-libc.close();
-assert(true, "ffi library cleanup");
+dyn builtinLen = ffi.builtin("len");
+assert(typeOf(builtinLen) == "seq", "ffi.builtin returns interpreter builtins as callable seq values");
+assert(builtinLen([1, 2, 3]) == 3, "ffi.builtin result is callable");
+
+// Cleanup: closing returns null, and the process can open the same library
+// again afterwards (the old handle is released, not left half-registered).
+dyn closeResult = libc.close();
+assert(closeResult == null, "ffi.close returns null");
+
+dyn libc3 = ffi.load("libc.so.6");
+assert(libc3 != null, "ffi library cleanup leaves the loader usable");
+assert(ffi.callInt(libc3.sym("strlen"), ["abcdef"]) == 6, "library reloaded after close still resolves symbols");
+libc3.close();
 
 // ============================================
 // SECTION 10: std/math & std/bit
@@ -264,7 +296,8 @@ assert(math.E > 2.71 && math.E < 2.72, "math.E");
 // Math utilities
 assert(math.map(512, 0, 1023, 0, 100) == 50, "math.map");
 assert(math.clamp(150, 0, 100) == 100, "math.clamp");
-assert(math.degrees(3.14159265358979) == 180.0 || math.degrees(3.14159265358979) > 179.9, "math.degrees");
+dyn deg = math.degrees(math.PI);
+assert(deg > 179.9 && deg < 180.1, "math.degrees");
 
 // Bitwise operations
 assert(bit.and(0xFF, 0x0F) == 0x0F, "bit.and");
@@ -281,6 +314,7 @@ Terminal.Out("=== SECTION 11: std/task ===");
 
 dyn taskFired = false;
 task.after(1, seq() { taskFired = true; });
+assert(taskFired == false, "task.after does not fire before task.loop");
 task.loop();
 assert(taskFired == true, "task.after and task.loop");
 
@@ -307,18 +341,23 @@ Terminal.Out("=== SECTION 13: Error Handling ===");
 
 // Try-catch
 dyn caught = false;
+dyn afterThrow = false;
+dyn caughtMessage = null;
 try {
     throw "Test error";
+    afterThrow = true;
 } catch (e) {
     caught = true;
     // e might be a string or dict; check both
     if (typeOf(e) == "str") {
-        assert(e == "Test error", "throw and catch message");
+        caughtMessage = e;
     } else {
-        assert(e != null, "throw and catch message");
+        caughtMessage = e["message"];
     }
 }
 assert(caught, "try-catch block");
+assert(afterThrow == false, "throw aborts the rest of the try block");
+assert(toStr(caughtMessage) == "Test error", "throw and catch message");
 
 // ============================================
 // SECTION 14: COLLECTIONS
@@ -331,6 +370,7 @@ assert(len(numbers) == 5, "list length");
 assert(numbers[0] == 1, "list index access");
 numbers.append(6);
 assert(len(numbers) == 6, "list append");
+assert(numbers[5] == 6, "list append puts the value at the end");
 
 // Dict
 dyn person = {"name": "Alice", "age": 30};

@@ -53,9 +53,16 @@ void Environment::define(const std::string& name, ValuePtr val,
     vars_[name] = VarEntry{ std::move(val), mutable_ };
 }
 
-ValuePtr Environment::get(const std::string& name, int line) const {
+bool Environment::lookupLocal(const std::string& name, ValuePtr& out) const {
     auto it = vars_.find(name);
-    if (it != vars_.end()) return it->second.value;
+    if (it == vars_.end()) return false;
+    out = it->second.value;
+    return true;
+}
+
+ValuePtr Environment::get(const std::string& name, int line) const {
+    ValuePtr found;
+    if (lookupLocal(name, found)) return found;
     if (parent_) return parent_->get(name, line);
     // hint if possible
     std::string hint = suggestName(this, name);
@@ -65,14 +72,17 @@ ValuePtr Environment::get(const std::string& name, int line) const {
         throw NameError(name, line);
 }
 
-void Environment::set(const std::string& name, ValuePtr val, int line) {
+bool Environment::setLocal(const std::string& name, ValuePtr val, int line) {
     auto it = vars_.find(name);
-    if (it != vars_.end()) {
-        if (!it->second.mutable_)
-            throw RuntimeError("Cannot reassign immutable variable '" + name + "'", line, "E_RUNTIME_403");
-        it->second.value = std::move(val);
-        return;
-    }
+    if (it == vars_.end()) return false;
+    if (!it->second.mutable_)
+        throw RuntimeError("Cannot reassign immutable variable '" + name + "'", line, "E_RUNTIME_403");
+    it->second.value = std::move(val);
+    return true;
+}
+
+void Environment::set(const std::string& name, ValuePtr val, int line) {
+    if (setLocal(name, val, line)) return;
     if (parent_) { parent_->set(name, std::move(val), line); return; }
     // hint if possible
     std::string hint = suggestName(this, name);
@@ -83,7 +93,8 @@ void Environment::set(const std::string& name, ValuePtr val, int line) {
 }
 
 bool Environment::has(const std::string& name) const {
-    if (vars_.find(name) != vars_.end()) return true;
+    ValuePtr found;
+    if (lookupLocal(name, found)) return true;
     if (parent_) return parent_->has(name);
     return false;
 }

@@ -9,7 +9,9 @@
 struct Expr;
 struct Stmt;
 using ExprPtr = std::unique_ptr<Expr>;
-using StmtPtr = std::unique_ptr<Stmt>;
+// Statements are shared: a function/class value keeps a reference to its body so
+// that closures outlive the declaring statement and re-execution is safe.
+using StmtPtr = std::shared_ptr<Stmt>;
 
 struct MatchCase; // forward declaration (used by MatchExpr)
 
@@ -117,6 +119,14 @@ struct DictLitExpr {
   int line;
 };
 
+// Struct literal: `Point { x: 10, y: 20 }`. The callee expression resolves to a
+// StructDef at evaluation time; field order does not matter at the call site.
+struct StructLitExpr {
+  ExprPtr typeExpr;
+  std::vector<std::pair<std::string, ExprPtr>> fields;
+  int line;
+};
+
 struct LambdaExpr {
   std::vector<std::pair<std::string, std::string>> params; // name, type
   std::vector<ExprPtr> paramDefaults;                       // parallel to params (default values)
@@ -175,7 +185,7 @@ struct Expr {
                UnaryExpr, AssignExpr, CallExpr, IndexExpr, MemberExpr,
                PipelineExpr, NullCoalExpr, ListLitExpr, DictLitExpr, LambdaExpr,
                NewExpr, TernaryExpr, MatchExpr, AddrOfExpr, DerefExpr, DeleteExpr,
-               RangeExpr, TypeGuardExpr>
+               RangeExpr, TypeGuardExpr, StructLitExpr>
       data;
 
   template <typename T> Expr(T &&v) : data(std::forward<T>(v)) {}
@@ -202,7 +212,21 @@ struct FnDeclStmt {
   std::string retType;
   StmtPtr body;
   bool isMethod;
+  // Constructors: `seq init(...)` and `seq ClassName(...)` both set isConstructor.
+  // Field initializers need the class name to resolve a constructor written as `init`.
+  bool isConstructor = false;
+  std::string ownerClass;
+  // Destructors are lexed as TILDE + name and stored with a "~" prefix, e.g. "~Point".
   int line;
+};
+
+// Lifecycle hooks declared in a class body, e.g. `+1>init;` / `~2>teardown;`.
+// They describe the order in which methods run at construction and destruction.
+struct LifecycleHook {
+  std::string name;
+  int order = 0;
+  bool isDestructor = false;
+  int line = 0;
 };
 
 struct ReturnStmt {
@@ -252,6 +276,10 @@ struct ForCStyleStmt {
 struct ClassDeclStmt {
   std::string name;
   std::vector<std::string> interfaces;
+  // Superclass from `class Derived : Base`. A leading ': Base' could also list
+  // interfaces, so it is kept separate and resolved at declaration time.
+  std::string superClass;
+  std::vector<LifecycleHook> lifecycle;
   std::vector<StmtPtr> members;
   int line;
 };

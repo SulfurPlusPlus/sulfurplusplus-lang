@@ -16,27 +16,37 @@ io.Terminal.Out << "=== OLD SYNTAX TESTS ===" << io.Terminal.EOL;
 
 // Test 1: Basic print with EOL
 io.Terminal.Out << "Test 1: Basic print with EOL" << io.Terminal.EOL;
+assert(io.Terminal.EOL == "\n", "Test 1: EOL is a newline string");
+assert(len(io.Terminal.EOL) == 1, "Test 1: EOL is exactly one character");
 
 // Test 2: Multiple chained outputs
 io.Terminal.Out << "Test 2: " << "Multiple " << "chained " << "outputs" << io.Terminal.EOL;
+assert("Test 2: " + "Multiple " + "chained " + "outputs" == "Test 2: Multiple chained outputs", "Test 2: chained fragments concatenate in order");
 
 // Test 3: Print with variables
 dyn name = "Sulfur++";
 dyn version = 2;
 io.Terminal.Out << "Test 3: " << name << " v" << version << io.Terminal.EOL;
+assert("Test 3: " + name + " v" + version == "Test 3: Sulfur++ v2", "Test 3: variable values render as Sulfur++ v2");
 
 // Test 4: Print with numbers
 io.Terminal.Out << "Test 4: " << 42 << " + " << 58 << " = " << (42 + 58) << io.Terminal.EOL;
+assert(toStr(42 + 58) == "100", "Test 4: 42 + 58 renders as 100");
 
 // Test 5: Print without EOL (no newline)
-io.Terminal.Out << "Test 5: No EOL -> ";
-io.Terminal.Out << "continued" << io.Terminal.EOL;
+dyn noEolResult = io.Terminal.Out << "Test 5: No EOL -> ";
+dyn withEolResult = io.Terminal.Out << "continued" << io.Terminal.EOL;
+// The newline is data (EOL), not something the stream inserts: the chained
+// expression yields the same stream marker whether or not EOL is appended.
+assert(toStr(noEolResult) == toStr(withEolResult), "Test 5: EOL is data, not an automatic newline");
 
 // Test 6: Print boolean
 io.Terminal.Out << "Test 6: " << true << " / " << false << io.Terminal.EOL;
+assert(toStr(true) == "true" && toStr(false) == "false", "Test 6: booleans render as true/false");
 
 // Test 7: Print null
 io.Terminal.Out << "Test 7: " << null << io.Terminal.EOL;
+assert(toStr(null) == "null", "Test 7: null renders as null");
 
 // ============================================
 // NEW SYNTAX: Terminal.Out("text")
@@ -44,24 +54,34 @@ io.Terminal.Out << "Test 7: " << null << io.Terminal.EOL;
 io.Terminal.Out << io.Terminal.EOL << "=== NEW SYNTAX TESTS ===" << io.Terminal.EOL;
 
 // Test 8: Basic print with function call
-Terminal.Out("Test 8: Basic print with function call");
+dyn new8 = Terminal.Out("Test 8: Basic print with function call");
+assert(new8 == null, "Test 8: Terminal.Out returns null");
 
 // Test 9: Print with variables (string concatenation)
-Terminal.Out("Test 9: " + name + " v" + version);
+dyn msg9 = "Test 9: " + name + " v" + version;
+Terminal.Out(msg9);
+assert(msg9 == "Test 9: Sulfur++ v2", "Test 9: concatenated message matches the old-syntax rendering");
 
 // Test 10: Print with numbers
-Terminal.Out("Test 10: " + toStr(42) + " + " + toStr(58) + " = " + toStr(42 + 58));
+dyn msg10 = "Test 10: " + toStr(42) + " + " + toStr(58) + " = " + toStr(42 + 58);
+Terminal.Out(msg10);
+assert(msg10 == "Test 10: 42 + 58 = 100", "Test 10: explicit toStr matches the old-syntax rendering");
 
 // Test 11: Print boolean
-Terminal.Out("Test 11: " + toStr(true) + " / " + toStr(false));
+dyn msg11 = "Test 11: " + toStr(true) + " / " + toStr(false);
+Terminal.Out(msg11);
+assert(msg11 == "Test 11: true / false", "Test 11: booleans convert with toStr");
 
 // Test 12: Print null
-Terminal.Out("Test 12: " + toStr(null));
+dyn msg12 = "Test 12: " + toStr(null);
+Terminal.Out(msg12);
+assert(msg12 == "Test 12: null", "Test 12: null converts with toStr");
 
 // Test 13: Multiple separate calls
-Terminal.Out("Test 13: Line 1");
-Terminal.Out("Test 13: Line 2");
-Terminal.Out("Test 13: Line 3");
+dyn r13a = Terminal.Out("Test 13: Line 1");
+dyn r13b = Terminal.Out("Test 13: Line 2");
+dyn r13c = Terminal.Out("Test 13: Line 3");
+assert(r13a == null && r13b == null && r13c == null, "Test 13: every independent call returns null");
 
 // ============================================
 // COMPARISON TESTS
@@ -69,21 +89,34 @@ Terminal.Out("Test 13: Line 3");
 io.Terminal.Out << io.Terminal.EOL << "=== COMPARISON TESTS ===" << io.Terminal.EOL;
 
 // Test 14: Both produce same output
-io.Terminal.Out << "Test 14 (old): Same output test" << io.Terminal.EOL;
-Terminal.Out("Test 14 (new): Same output test");
+dyn old14 = io.Terminal.Out << "Test 14 (old): Same output test" << io.Terminal.EOL;
+dyn new14 = Terminal.Out("Test 14 (new): Same output test");
+assert(toStr(old14) == "<Terminal.Out>", "Test 14: old chained form yields the Out stream marker");
+assert(new14 == null, "Test 14: new call form yields null");
 
 // Test 15: Mixed usage
-io.Terminal.Out << "Test 15 (old): Before" << io.Terminal.EOL;
-Terminal.Out("Test 15 (new): Between");
-io.Terminal.Out << "Test 15 (old): After" << io.Terminal.EOL;
+dyn order15 = [];
+seq mark15(tag) {
+    order15.append(tag);
+    return tag;
+}
+io.Terminal.Out << "Test 15 (old): " << mark15("Before") << io.Terminal.EOL;
+Terminal.Out("Test 15 (new): ", mark15("Between"));
+io.Terminal.Out << "Test 15 (old): " << mark15("After") << io.Terminal.EOL;
+assert(len(order15) == 3, "Test 15: all three mixed prints execute exactly once");
+assert(order15[0] == "Before" && order15[1] == "Between" && order15[2] == "After", "Test 15: mixed forms execute in source order");
 
 // Test 16: Error stream comparison
-io.Terminal.Err << "Test 16 (old error stream): Error message" << io.Terminal.EOL;
-Terminal.Err("Test 16 (new error stream): Error message");
+dyn oldErr16 = io.Terminal.Err << "Test 16 (old error stream): Error message" << io.Terminal.EOL;
+dyn newErr16 = Terminal.Err("Test 16 (new error stream): Error message");
+assert(toStr(oldErr16) == "<Terminal.Err>", "Test 16: old form yields the Err stream marker");
+assert(newErr16 == null, "Test 16: Terminal.Err returns null");
 
 // Test 17: Warning stream comparison
-io.Terminal.Err << "Test 17 (old warn): Warning message" << io.Terminal.EOL;
-Terminal.Warn("Test 17 (new warn): Warning message");
+dyn oldWarn17 = io.Terminal.Warn << "Test 17 (old warn): Warning message" << io.Terminal.EOL;
+dyn newWarn17 = Terminal.Warn("Test 17 (new warn): Warning message");
+assert(toStr(oldWarn17) == "<Terminal.Warn>", "Test 17: old form yields the Warn stream marker");
+assert(newWarn17 == null, "Test 17: Terminal.Warn returns null");
 
 // ============================================
 // EDGE CASES
@@ -92,16 +125,21 @@ io.Terminal.Out << io.Terminal.EOL << "=== EDGE CASES ===" << io.Terminal.EOL;
 
 // Test 18: Empty string
 io.Terminal.Out << "Test 18 (old): [" << " << empty" << io.Terminal.EOL;
-Terminal.Out("Test 18 (new): []" + "");
+dyn new18 = Terminal.Out("Test 18 (new): []" + "");
+assert(len("") == 0, "Test 18: empty string has length 0");
+assert(new18 == null, "Test 18: empty payload still returns null");
 
 // Test 19: Special characters
 io.Terminal.Out << "Test 19 (old): Tab:\t Quote:\" Backslash:\\" << io.Terminal.EOL;
 Terminal.Out("Test 19 (new): Tab:\t Quote:\" Backslash:\\");
+assert(len("Test 19 (new): Tab:\t Quote:\" Backslash:\\") == 40, "Test 19: escapes expand to single characters");
+assert("Backslash:\\".endsWith("\\"), "Test 19: escaped backslash is one trailing backslash");
 
 // Test 20: Long string
 dyn longStr = "This is a very long string that tests the buffer handling of both old and new print methods to ensure they can handle larger outputs without issues.";
 io.Terminal.Out << "Test 20 (old): " << longStr << io.Terminal.EOL;
 Terminal.Out("Test 20 (new): " + longStr);
+assert(len(longStr) == 148, "Test 20: long string is intact (148 characters)");
 
 // ============================================
 // SUMMARY
@@ -112,5 +150,7 @@ io.Terminal.Out << "New syntax: Terminal.Out(\"text\")" << io.Terminal.EOL;
 io.Terminal.Out << io.Terminal.EOL << "Both syntaxes are supported!" << io.Terminal.EOL;
 io.Terminal.EOL;
 
-// Verify all tests completed
-assert(true, "All print syntax tests completed");
+// Verify all tests completed: the old form prints through the stdout marker
+// and the new form reports success by returning null.
+assert(toStr(old14) == io.stdout, "Summary: old << prints through the stdout stream marker");
+assert(new14 == null && new18 == null, "All print syntax tests completed");

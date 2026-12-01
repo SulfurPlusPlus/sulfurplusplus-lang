@@ -10,7 +10,7 @@ cmake .. && cmake --build . --config Release
 
 ## Run the REPL
 ```bash
-./combust   # starts interactive prompt
+./sfpp   # starts interactive prompt
 ```
 
 ## Execute a Script
@@ -21,7 +21,7 @@ io.Terminal.Out("Hello, Sulfur++!");
 ```
 Run it:
 ```bash
-./combust hello.sfpp
+./sfpp hello.sfpp
 ```
 
 ## Project Layout

@@ -1,28 +1,72 @@
+// Example: the three Sulfur++ throw severities -- W (warning), E (error) and
+// FE (fatal error) -- and what each one does at runtime.
+//
+// Semantics, as implemented in src/core/interpreter.cpp (Interpreter::execThrow):
+//   * severity "W"  -> printed to stderr as a warning; execution CONTINUES.
+//   * severity "E"  -> raises a *catchable* RuntimeError. If it reaches the top
+//                      level uncaught, the process exits with code 1.
+//   * severity "FE" -> also raises a catchable RuntimeError, but its code is
+//                      carried with a FATAL ("FE_") prefix. An uncaught FE
+//                      would likewise exit 1.
+//
+// Because uncaught E/FE abort execution, this example wraps each of them in
+// try/catch so the whole demonstration stays visible and the process exits 0
+// in a defined way. The observable difference between E and FE is the code on
+// the caught dict ("E_..." vs "FE_...").
+//
+// The old terminal stream operator (Terminal.Out << ...) is deprecated
+// (W_DEPRECATED); this file uses the current multi-argument function-call form
+// instead, so it runs warning-free.
+
 import std/io as io;
 
 seq testWarning() {
-    io.Terminal.Out << "--- Testing W (Warning) ---" << io.Terminal.EOL;
-    throw {"message": "This is just a warning", "code": "W001", "severity": "W"};
-    io.Terminal.Out << "After warning - program continues!" << io.Terminal.EOL;
+    Terminal.Out("--- Testing W (Warning) ---");
+    throw {"message": "This is just a warning", "code": "W_001", "severity": "W"};
+    Terminal.Out("After warning - program continues!");
 }
 
 seq testError() {
-    io.Terminal.Out << "--- Testing E (Error) ---" << io.Terminal.EOL;
-    throw {"message": "This is a runtime error", "code": "E399", "severity": "E"};
-    io.Terminal.Out << "This should not print" << io.Terminal.EOL;
+    Terminal.Out("--- Testing E (Error) ---");
+    dyn caught = null;
+    try {
+        throw {"message": "This is a runtime error", "code": "E_399", "severity": "E"};
+    } catch (e) {
+        caught = e;
+    }
+    if (caught == null) {
+        throw "severity E did not raise a catchable error";
+    }
+    Terminal.Out("E raised a catchable error; code = ", caught["code"]);
+    Terminal.Out("E message = ", caught["message"]);
+    if (caught["code"] != "E_399") {
+        throw "severity E code was not preserved: got " + caught["code"];
+    }
 }
 
 seq testFatal() {
-    io.Terminal.Out << "--- Testing FE (Fatal Error) ---" << io.Terminal.EOL;
-    throw {"message": "This is a fatal error", "code": "FE503", "severity": "FE"};
-    io.Terminal.Out << "This should not print" << io.Terminal.EOL;
+    Terminal.Out("--- Testing FE (Fatal Error) ---");
+    dyn caught = null;
+    try {
+        throw {"message": "This is a fatal error", "code": "FE_503", "severity": "FE"};
+    } catch (e) {
+        caught = e;
+    }
+    if (caught == null) {
+        throw "severity FE did not raise a catchable error";
+    }
+    Terminal.Out("FE raised a catchable error; code = ", caught["code"]);
+    Terminal.Out("FE message = ", caught["message"]);
+    if (caught["code"] != "FE_503") {
+        throw "severity FE code was not preserved: got " + caught["code"];
+    }
 }
 
 seq main() {
     testWarning();
     testError();
     testFatal();
-    io.Terminal.Out << "=== End of program ===" << io.Terminal.EOL;
+    Terminal.Out("=== End of program: W continued, E and FE were caught ===");
 }
 
 main();

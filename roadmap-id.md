@@ -49,7 +49,7 @@
 - [x] **FFI & ABI Tests**: `tests/23_ffi_native_abi.sfpp` (23/23 automated test suites lolos 100%)
 
 ### Phase 6 — Developer Toolchain & Ecosystem (Sulfur++ 1.0) (Selesai 100%)
-1. [x] **Compiler Bootstrap**: `combust --compile <file.sfpp> -o <app>` AOT compilation
+1. [x] **Compiler Bootstrap**: `sfpp --compile <file.sfpp> -o <app>` AOT compilation
 2. [x] **Package Manager**: `sfpm` CLI (`init`, `run`, `test`, `bench`, `fmt`, `lint`, `build`, `install`)
 3. [x] **Language Server Protocol (LSP)**: `sulfur-lsp` mendukung VS Code IDE language server
 4. [x] **Canonical Code Formatter**: `sfpm fmt` / `Formatter` AST pretty printer
@@ -115,6 +115,7 @@
 ### CLI & Tooling
 - Script install/uninstall untuk Linux/macOS/Windows (dengan manajemen PATH)
 - Flag CLI: `--debug`, `--lang-constants`, `--tokens`, `--parse-only`, `--ast`, `--list-modules`, `--list-builtins`
+  - Catatan: baru `--debug` yang diimplementasi; flag introspeksi lainnya diterima tetapi belum berfungsi.
 - Package manager (`sfpp -i` / `--install` / `--uninstall` / `--list-packages` / `--sync`)
 - Struktur package scoped (`.sfpp/packages/<user>/<repo>/`)
 - Resolusi dependensi package manager + lockfile (`sfpp-lock.toml`, `--sync`, auto-update `sfpp-project.toml`)

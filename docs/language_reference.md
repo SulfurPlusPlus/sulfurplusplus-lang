@@ -292,7 +292,7 @@ str.contains("sub")
 ### Class Declaration
 
 ```sfpp
-class ClassName : Interface1, Interface2 {
+class ClassName : BaseClass {
     // Fields (use bare name, no var/let)
     fieldName: type = defaultValue;
     
@@ -312,6 +312,14 @@ class ClassName : Interface1, Interface2 {
     }
 }
 ```
+
+Constructors may be spelled `seq init(...)` or `seq ClassName(...)`; both are
+equivalent. `class Derived : Base` inherits fields and methods, and a derived
+method overrides a base method of the same name.
+
+Lifecycle hooks (`+N>method;` / `~N>method;`) run method names in ascending
+order during construction and descending order during destruction. A method that
+serves as the constructor is not run a second time when also listed as a hook.
 
 ### Struct Declaration
 
@@ -597,26 +605,26 @@ ps"Literal {{braces}}";  // "Literal {braces}"
 
 ---
 
-## CLI Tool: combust
+## CLI Tool: sfpp
 
 ```bash
 # Run script
-combust script.sfpp
+sfpp script.sfpp
 
 # REPL
-combust
+sfpp
 
 # Watch mode (auto-reload)
-combust script.sfpp --watch
+sfpp script.sfpp --watch
 
 # Debug mode
-combust script.sfpp --debug
+sfpp script.sfpp --debug
 
 # Force JIT
-combust script.sfpp --jit
+sfpp script.sfpp --jit
 
 # Compile to executable (future)
-combust --compile script.sfpp -o myapp
+sfpp --compile script.sfpp -o myapp
 ```
 
 ---
@@ -631,7 +639,7 @@ combust --compile script.sfpp -o myapp
 ## Shebang Support
 
 ```sfpp
-#!/usr/bin/env combust
+#!/usr/bin/env sfpp
 import std/io as io;
 io.Terminal.Out("Hello from script!");
 ```

@@ -1,8 +1,8 @@
 #pragma once
 
-#define __SULFUR_VERSION__ "1.0.3-A"
-#define __RUNTIME_VERSION__ "1.3.3-A"
-#define __COMBUST_VERSION__ "1.2.3-A"
+#define __SULFUR_VERSION__ "2.0.0"
+#define __RUNTIME_VERSION__ "2.0.0"
+#define __COMBUST_VERSION__ "2.0.0"
 
 /*
     Version format:
@@ -10,4 +10,5 @@
     B = Beta
     T = Test Candidate
     R = Release
+    (no suffix) = stable release
 */

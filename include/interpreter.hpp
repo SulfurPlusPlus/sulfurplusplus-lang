@@ -25,7 +25,16 @@ public:
     void setStdout(std::ostream* out) { stdout_ = out; }
     void setStderr(std::ostream* err) { stderr_ = err; }
     void setStdin(std::istream* in)   { stdin_  = in; }
-    
+
+    // Extra directories consulted when resolving `import` paths (after the
+    // cwd-relative and executable-relative locations). Used by `--compile` so
+    // the generated binary can still find the standard library and the source
+    // project's local modules.
+    void addModuleSearchPath(const std::string& dir) { moduleSearchPaths_.push_back(dir); }
+
+    // REPL: evaluate a single expression and return its value
+    ValuePtr evalREPLExpr(const Expr& expr);
+
     void gcCollect(int generation = -1);
     void gcMinorCollect();
     void gcMajorCollect();
@@ -65,6 +74,9 @@ private:
     std::vector<std::string> fileStack_;
     std::string currentFile() const { return fileStack_.empty() ? "" : fileStack_.back(); }
 
+    // Extra import search directories (see addModuleSearchPath).
+    std::vector<std::string> moduleSearchPaths_;
+
     std::unordered_map<std::string, std::string> virtualFiles_;
     std::unordered_set<std::string> embeddedVirtualFiles_;
     void writeVirtualFile(const std::string& path, const std::string& content, bool append = false);
@@ -88,6 +100,11 @@ private:
     };
     std::unordered_map<std::string, AliasEntry> aliasRegistry_;
 
+    // Names declared with `interface X { ... }`. They are registered in the
+    // scope as null, so without this set a heritage entry could not tell a
+    // declared interface from a typo or a forward reference.
+    std::unordered_set<std::string> interfaceNames_;
+
     // Execute statement
     void execStmt(const Stmt& s);
     void execBlock(const BlockStmt& b, std::shared_ptr<Environment> env = nullptr);
@@ -96,6 +113,11 @@ private:
     void execClassDecl(const ClassDeclStmt& s);
     void execStructDecl(const StructDeclStmt& s);
     void execInterfaceDecl(const InterfaceDeclStmt& s);
+    ValuePtr evalStructLit(const StructLitExpr& e);
+    // Shared class instantiation: field defaults, constructor, lifecycle hooks.
+    ValuePtr instantiateClass(const std::shared_ptr<ClassDef>& def,
+                              std::vector<ValuePtr> args,
+                              std::map<std::string, ValuePtr> named, int line);
     void execIf(const IfStmt& s);
     void execWhile(const WhileStmt& s);
     void execFor(const ForStmt& s);
@@ -159,6 +181,22 @@ private:
                              const std::string& name,
                              std::vector<ValuePtr> args,
                              std::map<std::string, ValuePtr> named, int line);
+    // Class whose method is running, so `super.x()` starts at its parent.
+    std::shared_ptr<ClassDef> superAncestor() const;
+    // Invoke `name` on `inst`, starting lookup at `start` (used by `super`).
+    ValuePtr callMethodOnDef(std::shared_ptr<ClassInstance> inst,
+                             std::shared_ptr<ClassDef> start,
+                             const std::string& name,
+                             std::vector<ValuePtr> args,
+                             std::map<std::string, ValuePtr> named, int line);
+    // Shared method-invocation path: bridging, depth guard, arg binding, body.
+    ValuePtr invokeMethodFn(std::shared_ptr<ClassInstance> inst,
+                            std::shared_ptr<FunctionValue> fn,
+                            const std::string& name,
+                            std::vector<ValuePtr> args,
+                            std::map<std::string, ValuePtr> named, int line);
+    ValuePtr bindMethodToInstance(std::shared_ptr<ClassInstance> inst,
+                                  std::shared_ptr<FunctionValue> fn) const;
 
 
 
@@ -168,12 +206,12 @@ private:
 
     // Standard library / built-in functions
     void registerBuiltins();
-    
+
     // Native module loading (C API)
     ValuePtr loadNativeModule(const std::string& name, const std::string& path);
     ValuePtr initNativeModule(const std::string& name, void* handle);
     void unloadNativeModule(const std::string& name);
-    bool tryLoadNativeModule(const std::string& pkgPath, const std::string& alias, 
+    bool tryLoadNativeModule(const std::string& pkgPath, const std::string& alias,
                              bool noLibName, const std::function<void(ValuePtr)>& defineExports);
 
     // Output helpers
@@ -203,7 +241,7 @@ private:
     std::unordered_map<int, std::unordered_map<int, std::unordered_map<int, int>>> i2cRegisters_; // bus -> (addr -> (reg -> val))
     std::unordered_map<int, int> pwmDuty_;
     int64_t nextAddress_ = 0x1000;
-    
+
     // GC root tracing
     void traceRoots(std::unordered_set<sulfur::GCObject*>& visited);
 };

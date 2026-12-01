@@ -64,7 +64,7 @@ Dependencies use the **Asep naming convention**: `author_package` maps to
 
 | Field | Type | Description |
 |---|---|---|
-| `sfpp` | string | Required interpreter version (e.g. `"1.0.3"`) |
+| `sfpp` | string | Required interpreter version (e.g. `"2.0.0"`) |
 
 ### `[dev-dependencies]` (optional)
 
@@ -167,5 +167,5 @@ opt-level = 2
 unsafe = true
 
 [toolchain]
-sfpp = "1.0.3"
+sfpp = "2.0.0"
 ```

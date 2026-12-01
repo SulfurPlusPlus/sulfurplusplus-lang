@@ -218,12 +218,12 @@ StmtPtr Parser::parseStmt() {
   if (check(TokenType::BREAK)) {
     advance();
     expect(TokenType::SEMICOLON, "Expected ';' after break statement");
-    return std::make_unique<Stmt>(BreakStmt{line});
+    return std::make_shared<Stmt>(BreakStmt{line});
   }
   if (check(TokenType::CONTINUE)) {
     advance();
     expect(TokenType::SEMICOLON, "Expected ';' after continue statement");
-    return std::make_unique<Stmt>(ContinueStmt{line});
+    return std::make_shared<Stmt>(ContinueStmt{line});
   }
 
   // Static declaration: <type> <name> = <expr>; or <type> <name>;
@@ -242,13 +242,20 @@ StmtPtr Parser::parseStmt() {
 
 StmtPtr Parser::parseStaticDecl() {
   int line = peek().line;
+  // Optional `static` storage modifier (class-scoped member).
+  bool isStatic = false;
+  if (peek().value == "static") {
+    advance();
+    isStatic = true;
+  }
+  (void)isStatic;
   std::string type = parseType();  // consumes the type token
   std::string name = expect(TokenType::IDENT, "Expected variable name after type").value;
   ExprPtr init;
   if (match(TokenType::ASSIGN))
     init = parseExpr();
   expect(TokenType::SEMICOLON, "Expected ';' after variable declaration");
-  return std::make_unique<Stmt>(
+  return std::make_shared<Stmt>(
       VarDeclStmt{"static", name, type, std::move(init), line});
 }
 
@@ -265,7 +272,7 @@ StmtPtr Parser::parseDynDecl() {
   if (match(TokenType::ASSIGN))
     init = parseExpr();
   expect(TokenType::SEMICOLON, "Expected ';' after variable declaration");
-  return std::make_unique<Stmt>(
+  return std::make_shared<Stmt>(
       VarDeclStmt{"dyn", name, "", std::move(init), line});
 }
 
@@ -319,7 +326,7 @@ StmtPtr Parser::parseDestructurePattern(const std::string& keyword, int line) {
   ExprPtr init = parseExpr();
   expect(TokenType::SEMICOLON, "Expected ';' after destructuring declaration");
 
-  return std::make_unique<Stmt>(
+  return std::make_shared<Stmt>(
       DestructureStmt{keyword, isList, std::move(bindings), std::move(init), line});
 }
 
@@ -346,8 +353,9 @@ StmtPtr Parser::parseFnDecl(bool isMethod) {
   }
 
   auto body = parseBlock();
-  return std::make_unique<Stmt>(
-      FnDeclStmt{name, params, std::move(paramDefaults), retType, std::move(body), isMethod, line});
+  return std::make_shared<Stmt>(
+      FnDeclStmt{name, params, std::move(paramDefaults), retType, std::move(body),
+                 isMethod, false, "", line});
 }
 
 StmtPtr Parser::parseClassDecl() {
@@ -355,30 +363,62 @@ StmtPtr Parser::parseClassDecl() {
   advance(); // 'class'
   std::string name = expect(TokenType::IDENT, "Expected class name").value;
 
-  std::vector<std::string> interfaces;
+  // `class Derived : Base` or `class Impl : Shape` or `class X : A, B`.
+  // The list is kept as written; the interpreter splits it into superclass +
+  // interfaces by checking which names resolve to a class definition.
+  std::vector<std::string> heritage;
   if (match(TokenType::COLON)) {
     do {
-      interfaces.push_back(
-          expect(TokenType::IDENT, "Expected interface name").value);
+      heritage.push_back(
+          expect(TokenType::IDENT, "Expected base class or interface name").value);
     } while (match(TokenType::COMMA));
   }
 
   expect(TokenType::LBRACE, "Expected '{' in class body");
   std::vector<StmtPtr> members;
+  std::vector<LifecycleHook> lifecycle;
+  // Constructor order is declared *before* the methods it refers to, so the
+  // hooks are collected during the scan and attached to methods afterwards.
 
   while (!check(TokenType::RBRACE) && !isAtEnd()) {
     if (check(TokenType::SEQ)) {
       members.push_back(parseFnDecl(true));
       continue;
     }
-    // User-defined type class member: TypeName varName = ...;
-    if (peek().type == TokenType::IDENT && peek(1).type == TokenType::IDENT &&
-        peek(2).type == TokenType::ASSIGN) {
-      members.push_back(parseStaticDecl());
+    // Lifecycle hook: +N>method;  or  ~N>method;
+    if ((check(TokenType::PLUS) || check(TokenType::TILDE)) &&
+        peek(1).type == TokenType::INT_LIT && peek(2).type == TokenType::GT) {
+      int hookLine = peek().line;
+      bool isDtor = check(TokenType::TILDE);
+      advance(); // '+' or '~'
+      int order = 0;
+      try { order = std::stoi(peek().value); } catch (...) {}
+      advance(); // digit
+      expect(TokenType::GT, "Expected '>' in lifecycle declaration");
+      std::string hookName = expect(TokenType::IDENT, "Expected method name").value;
+      expect(TokenType::SEMICOLON, "Expected ';' after lifecycle declaration");
+      lifecycle.push_back(LifecycleHook{hookName, order, isDtor, hookLine});
       continue;
     }
-    // Field declarations: name: type;
-    if (check(TokenType::IDENT)) {
+    // Explicitly typed class member: `str name;`, `int_64 age = 0;`, `static ...`
+    // Must come before the bare-identifier branch below because check(IDENT) also
+    // matches type keywords (it accepts anything checkIdent() accepts).
+    {
+      size_t offset = peek().value == "static" ? 1 : 0;
+      if ((isTypeToken(peek(offset).type) || peek(offset).type == TokenType::PTR) &&
+          peek(offset + 1).type == TokenType::IDENT) {
+        members.push_back(parseStaticDecl());
+        continue;
+      }
+    }
+    // Dynamic class member: dyn name = value;
+    if (check(TokenType::DYN)) {
+      members.push_back(parseDynDecl());
+      continue;
+    }
+    // Untyped field, optionally with a type annotation: `name;` or `name: type;`
+    if (peek().type == TokenType::IDENT) {
+      int fieldLine = peek().line;
       std::string fieldName = advance().value;
       std::string fieldType;
       if (match(TokenType::COLON))
@@ -387,19 +427,8 @@ StmtPtr Parser::parseClassDecl() {
       if (match(TokenType::ASSIGN))
         init = parseExpr();
       expect(TokenType::SEMICOLON, "Expected ';' after field declaration");
-      // Store as var decl
-      members.push_back(std::make_unique<Stmt>(
-          VarDeclStmt{"static", fieldName, fieldType, std::move(init), line}));
-      continue;
-    }
-    // Dynamic class member: dyn name = value;
-    if (check(TokenType::DYN)) {
-      members.push_back(parseDynDecl());
-      continue;
-    }
-    // Static class member: type name = value;
-    if ((isTypeToken(peek().type) || peek().type == TokenType::PTR) && peek(1).type == TokenType::IDENT) {
-      members.push_back(parseStaticDecl());
+      members.push_back(std::make_shared<Stmt>(
+          VarDeclStmt{"static", fieldName, fieldType, std::move(init), fieldLine}));
       continue;
     }
     // Skip unknown tokens
@@ -407,8 +436,17 @@ StmtPtr Parser::parseClassDecl() {
   }
   expect(TokenType::RBRACE, "Expected '}' after class body");
 
-  return std::make_unique<Stmt>(ClassDeclStmt{
-      name, interfaces, std::move(members), line});
+  ClassDeclStmt decl;
+  decl.name = name;
+  // First heritage entry that is not a known interface becomes the superclass;
+  // the interpreter makes the final call, this is just the common case.
+  decl.superClass = heritage.empty() ? "" : heritage.front();
+  for (size_t i = 1; i < heritage.size(); ++i)
+    decl.interfaces.push_back(heritage[i]);
+  decl.lifecycle = std::move(lifecycle);
+  decl.members = std::move(members);
+  decl.line = line;
+  return std::make_shared<Stmt>(std::move(decl));
 }
 
 StmtPtr Parser::parseStructDecl() {
@@ -427,7 +465,7 @@ StmtPtr Parser::parseStructDecl() {
     expect(TokenType::SEMICOLON, "Expected ';' after struct field declaration");
   }
   expect(TokenType::RBRACE, "Expected '}' after struct body");
-  return std::make_unique<Stmt>(StructDeclStmt{name, fields, line});
+  return std::make_shared<Stmt>(StructDeclStmt{name, fields, line});
 }
 
 StmtPtr Parser::parseInterfaceDecl() {
@@ -452,13 +490,13 @@ StmtPtr Parser::parseInterfaceDecl() {
         retType = parseType();
       expect(TokenType::SEMICOLON, "Expected ';' after interface method declaration");
       iface.methods.push_back(
-          FnDeclStmt{mname, params, std::move(paramDefaults), retType, nullptr, true, line});
+          FnDeclStmt{mname, params, std::move(paramDefaults), retType, nullptr, true, false, "", line});
       continue;
     }
     advance();
   }
   expect(TokenType::RBRACE, "Expected '}' after interface body");
-  return std::make_unique<Stmt>(std::move(iface));
+  return std::make_shared<Stmt>(std::move(iface));
 }
 
 StmtPtr Parser::parseBlock() {
@@ -469,7 +507,7 @@ StmtPtr Parser::parseBlock() {
     stmts.push_back(parseStmt());
   }
   expect(TokenType::RBRACE, "Expected '}'");
-  return std::make_unique<Stmt>(BlockStmt{std::move(stmts), line});
+  return std::make_shared<Stmt>(BlockStmt{std::move(stmts), line});
 }
 
 // Parse a block used as a match case body. Allows a single trailing
@@ -494,14 +532,14 @@ StmtPtr Parser::parseMatchBody() {
       if (looksLikeExpr && (t1 == TokenType::RBRACE || t1 == TokenType::COMMA)) {
         int exprLine = peek().line;
         auto expr = parseExpr();
-        stmts.push_back(std::make_unique<Stmt>(ExprStmt{std::move(expr), exprLine}));
+        stmts.push_back(std::make_shared<Stmt>(ExprStmt{std::move(expr), exprLine}));
         break;
       }
     }
     stmts.push_back(parseStmt());
   }
   expect(TokenType::RBRACE, "Expected '}'");
-  return std::make_unique<Stmt>(BlockStmt{std::move(stmts), line});
+  return std::make_shared<Stmt>(BlockStmt{std::move(stmts), line});
 }
 
 StmtPtr Parser::parseIf() {
@@ -518,7 +556,7 @@ StmtPtr Parser::parseIf() {
     else
       els = parseBlock();
   }
-  return std::make_unique<Stmt>(
+  return std::make_shared<Stmt>(
       IfStmt{std::move(cond), std::move(then), std::move(els), line});
 }
 
@@ -529,7 +567,7 @@ StmtPtr Parser::parseWhile() {
   auto cond = parseExpr();
   expect(TokenType::RPAREN, "Expected ')' after while condition");
   auto body = parseBlock();
-  return std::make_unique<Stmt>(
+  return std::make_shared<Stmt>(
       WhileStmt{std::move(cond), std::move(body), line});
 }
 
@@ -545,7 +583,7 @@ StmtPtr Parser::parseFor() {
     auto iterable = parseExpr();
     expect(TokenType::RPAREN, "Expected ')' after for iterable");
     auto body = parseBlock();
-    return std::make_unique<Stmt>(
+    return std::make_shared<Stmt>(
         ForStmt{var, std::move(iterable), std::move(body), line});
   }
 
@@ -580,7 +618,7 @@ StmtPtr Parser::parseFor() {
   expect(TokenType::RPAREN, "Expected ')' after for loop clauses");
 
   auto body = parseBlock();
-  return std::make_unique<Stmt>(
+  return std::make_shared<Stmt>(
       ForCStyleStmt{std::move(init), std::move(cond), std::move(post), std::move(body), line});
 }
 
@@ -591,7 +629,7 @@ StmtPtr Parser::parseReturn() {
   if (!check(TokenType::SEMICOLON) && !check(TokenType::RBRACE) && !isAtEnd())
     val = parseExpr();
   expect(TokenType::SEMICOLON, "Expected ';' after return statement");
-  return std::make_unique<Stmt>(ReturnStmt{std::move(val), line});
+  return std::make_shared<Stmt>(ReturnStmt{std::move(val), line});
 }
 
 StmtPtr Parser::parseThrow() {
@@ -599,7 +637,7 @@ StmtPtr Parser::parseThrow() {
   advance(); // 'throw'
   auto val = parseExpr();
   expect(TokenType::SEMICOLON, "Expected ';' after throw statement");
-  return std::make_unique<Stmt>(ThrowStmt{std::move(val), line});
+  return std::make_shared<Stmt>(ThrowStmt{std::move(val), line});
 }
 
 
@@ -643,7 +681,7 @@ StmtPtr Parser::parseImport() {
   }
 
   expect(TokenType::SEMICOLON, "Expected ';' after import statement");
-  return std::make_unique<Stmt>(ImportStmt{pkg, alias, flags, line});
+  return std::make_shared<Stmt>(ImportStmt{pkg, alias, flags, line});
 }
 
 StmtPtr Parser::parseExport() {
@@ -659,7 +697,7 @@ StmtPtr Parser::parseExport() {
   }
   
   expect(TokenType::SEMICOLON, "Expected ';' after export statement");
-  return std::make_unique<Stmt>(ExportStmt{alias, line});
+  return std::make_shared<Stmt>(ExportStmt{alias, line});
 }
 
 StmtPtr Parser::parseExpose() {
@@ -676,7 +714,7 @@ StmtPtr Parser::parseExpose() {
   }
   
   expect(TokenType::SEMICOLON, "Expected ';' after expose statement");
-  return std::make_unique<Stmt>(ExposeStmt{name, alias, line});
+  return std::make_shared<Stmt>(ExposeStmt{name, alias, line});
 }
 
 StmtPtr Parser::parseOverwrite() {
@@ -698,20 +736,20 @@ StmtPtr Parser::parseOverwrite() {
   
   auto value = parseExpr();
   expect(TokenType::SEMICOLON, "Expected ';' after overwrite statement");
-  return std::make_unique<Stmt>(OverwriteStmt{target, std::move(value), line});
+  return std::make_shared<Stmt>(OverwriteStmt{target, std::move(value), line});
 }
 StmtPtr Parser::parseUnsafe() {
   int line = peek().line;
   advance();
   auto body = parseBlock();
-  return std::make_unique<Stmt>(UnsafeStmt{std::move(body), line});
+  return std::make_shared<Stmt>(UnsafeStmt{std::move(body), line});
 }
 
 StmtPtr Parser::parseDefer() {
   int line = peek().line;
   advance();
   auto body = parseBlock();
-  return std::make_unique<Stmt>(DeferStmt{std::move(body), line});
+  return std::make_shared<Stmt>(DeferStmt{std::move(body), line});
 }
 
 StmtPtr Parser::parseTryCatch() {
@@ -736,7 +774,7 @@ StmtPtr Parser::parseTryCatch() {
     finallyBody = parseBlock();
   }
 
-  return std::make_unique<Stmt>(TryCatchStmt{
+  return std::make_shared<Stmt>(TryCatchStmt{
       std::move(tryBody), catchVar, std::move(catchBody),
       std::move(finallyBody), line});
 }
@@ -788,7 +826,7 @@ StmtPtr Parser::parseMatch() {
     match(TokenType::COMMA); // optional separator between cases
   }
   expect(TokenType::RBRACE, "Expected '}' to end match cases");
-  return std::make_unique<Stmt>(
+  return std::make_shared<Stmt>(
       MatchStmt{std::move(value), std::move(cases), line});
 }
 
@@ -850,7 +888,7 @@ StmtPtr Parser::parseExprStmt() {
   // but Terminal.Out << "..." is a special stream statement
   auto expr = parseExpr();
   expect(TokenType::SEMICOLON, "Expected ';' after expression statement");
-  return std::make_unique<Stmt>(ExprStmt{std::move(expr), line});
+  return std::make_shared<Stmt>(ExprStmt{std::move(expr), line});
 }
 
 // --- Expressions -------------------------------------------------------------
@@ -1055,6 +1093,23 @@ ExprPtr Parser::parsePipeline() {
 
 ExprPtr Parser::parsePostfix() {
   int line = peek().line;
+
+  // `delete` takes a full postfix expression as its operand, so the
+  // index/member/call suffixes bind *inside* the delete: `delete L[0]`
+  // destroys the element `L[0]`, it is not `(delete L)[0]`. Recursing into
+  // parsePostfix keeps every suffix attached to the operand.
+  if (check(TokenType::DELETE)) {
+    advance(); // consume 'delete'
+    if (isAtEnd() || check(TokenType::SEMICOLON) || check(TokenType::RBRACE) ||
+        check(TokenType::RPAREN) || check(TokenType::COMMA) ||
+        check(TokenType::RBRACKET))
+      throw ParseError("Expected expression after 'delete' (got '" +
+                           (isAtEnd() ? std::string("end of file") : peek().value) + "')",
+                       line);
+    auto operand = parsePostfix();
+    return std::make_unique<Expr>(DeleteExpr{std::move(operand), line});
+  }
+
   auto expr = parsePrimary();
 
   while (true) {
@@ -1135,6 +1190,53 @@ ExprPtr Parser::parsePostfix() {
       expect(TokenType::RPAREN, "Expected ')' after arguments");
       expr = std::make_unique<Expr>(
           CallExpr{std::move(expr), std::move(args), std::move(namedArgs), line});
+    } else if (check(TokenType::LBRACE) && peek(1).type == TokenType::RBRACE &&
+               (std::holds_alternative<IdentExpr>(expr->data) ||
+                std::holds_alternative<MemberExpr>(expr->data))) {
+      // Empty struct literal: `Point {}`. A field-less literal is valid and
+      // every declared field starts out null, matching `evalStructLit`. Only a
+      // type reference (plain or dotted: `mod.Point {}`) may be followed by an
+      // empty `{}` here, so an empty block after an arbitrary expression is
+      // never swallowed as a literal.
+      advance(); // '{'
+      advance(); // '}'
+      expr = std::make_unique<Expr>(StructLitExpr{
+          std::move(expr), std::vector<std::pair<std::string, ExprPtr>>{}, line});
+    } else if (check(TokenType::LBRACE) &&
+               (peek(1).type == TokenType::IDENT || isTypeToken(peek(1).type)) &&
+               peek(2).type == TokenType::COLON) {
+      // Struct literal: `Point { x: 10, y: 20 }`. Guarded on `ident :` so an
+      // ordinary `{ ... }` block after an expression is never consumed here.
+      advance(); // '{'
+      std::vector<std::pair<std::string, ExprPtr>> fields;
+      while (!check(TokenType::RBRACE) && !isAtEnd()) {
+        int fieldLine = peek().line;
+        if (peek().type != TokenType::IDENT && !isTypeToken(peek().type))
+          throw ParseError(
+              "Expected field name in struct literal (got '" + peek().value + "')",
+              fieldLine);
+        std::string fname = advance().value;
+        for (const auto &seen : fields)
+          if (seen.first == fname)
+            throw ParseError("Duplicate field '" + fname + "' in struct literal", fieldLine);
+        expect(TokenType::COLON, "Expected ':' after field name in struct literal");
+        fields.push_back({fname, parseExpr()});
+        if (!match(TokenType::COMMA))
+          break;
+      }
+      expect(TokenType::RBRACE, "Expected '}' after struct literal");
+      expr = std::make_unique<Expr>(
+          StructLitExpr{std::move(expr), std::move(fields), line});
+    } else if (check(TokenType::LBRACE) &&
+               (peek(1).type == TokenType::IDENT || isTypeToken(peek(1).type)) &&
+               (std::holds_alternative<IdentExpr>(expr->data) ||
+                std::holds_alternative<MemberExpr>(expr->data))) {
+      // A field name was started but no ':' followed. Report it as a malformed
+      // struct literal instead of letting the '}' escape to the statement
+      // parser, which used to produce "Expected ';' after variable declaration".
+      throw ParseError(
+          "Expected ':' after field name '" + peek(1).value + "' in struct literal",
+          peek(1).line);
     } else {
       break;
     }
@@ -1242,12 +1344,8 @@ ExprPtr Parser::parsePrimary() {
     return std::make_unique<Expr>(NewExpr{className, std::move(args), std::move(namedArgs), line});
   }
 
-  // delete operand
-  if (check(TokenType::DELETE)) {
-    advance();
-    auto operand = parsePrimary();
-    return std::make_unique<Expr>(DeleteExpr{std::move(operand), line});
-  }
+  // NOTE: `delete` is handled in parsePostfix(), not here, so that its
+  // operand can carry index/member/call suffixes (`delete L[0]`).
 
   // List literal [a, b, c]
   if (check(TokenType::LBRACKET)) {

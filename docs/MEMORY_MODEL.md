@@ -91,6 +91,6 @@ unsafe {
 ## 8. Memory Diagnostics & Profiler (§319)
 
 ```bash
-combust --profile-memory app.sfpp
+sfpp --profile-memory app.sfpp
 ```
 Menampilkan total heap teralokasi, siklus GC, peak memory, dan distribusi objek aktif.

@@ -7,10 +7,10 @@
 </p>
 
 <p align="center">
-  <a href="#-automated-test-suite"><img src="https://img.shields.io/badge/tests-24%20passed%20(100%25)-success.svg" alt="Tests"></a>
+  <a href="#-automated-test-suite"><img src="https://img.shields.io/badge/tests-41%20passed%20(100%25)-success.svg" alt="Tests"></a>
   <a href="#-performance-benchmarks"><img src="https://img.shields.io/badge/performance-benchmarked-yellow.svg" alt="Benchmarks"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License"></a>
-  <a href="https://github.com/SulfurPlusPlus/sulfurplusplus-lang"><img src="https://img.shields.io/badge/version-1.0.3--A-orange.svg" alt="Version"></a>
+  <a href="https://github.com/SulfurPlusPlus/sulfurplusplus-lang"><img src="https://img.shields.io/badge/version-2.0.0-orange.svg" alt="Version"></a>
 </p>
 
 ---
@@ -46,30 +46,30 @@ Sulfur++ supports the following core types natively:
 
 ---
 
-## 🛠️ CLI & Execution Engine (`combust`)
+## 🛠️ CLI & Execution Engine (`sfpp`)
 
-The `combust` tool is the primary CLI for executing, watching, and compiling Sulfur++ code.
+The `sfpp` tool (the combust execution engine) is the primary CLI for executing, watching, and compiling Sulfur++ code.
 
 ```bash
 # Run a script
-combust script.sfpp
+sfpp script.sfpp
 
 # Interactive REPL
-combust
+sfpp
 
 # Watch mode (auto re-runs upon file modification)
-combust script.sfpp --watch
+sfpp script.sfpp --watch
 
 # Debug mode (detailed trace and execution timing)
-combust script.sfpp --debug
+sfpp script.sfpp --debug
 
 # Compile script to standalone binary
-combust --compile script.sfpp -o myapp
+sfpp --compile script.sfpp -o myapp
 ```
 
 On Windows, use the provided helper:
 ```powershell
-.\combust.cmd script.sfpp
+.\sfpp.cmd script.sfpp
 ```
 
 ---

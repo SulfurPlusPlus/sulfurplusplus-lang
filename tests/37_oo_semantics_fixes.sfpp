@@ -1,0 +1,238 @@
+// Tests for the OOP/semantics fixes landed after the v1.9 bug hunt:
+//   - bare field assignment inside a method writes the INSTANCE field
+//   - mutable field defaults are copied per instance
+//   - try/catch/finally runs in source order
+//   - too many positional arguments is an error
+//   - base constructor hooks and base destructors run for a derived class
+//   - super.method() reaches the base implementation
+//   - lifecycle hooks whose name collides with a builtin still resolve
+
+// --- 1. Bare field assignment is per instance --------------------------------
+class Counter {
+    count = 0;
+    seq inc() {
+        count = count + 1;
+        return count;
+    }
+}
+Counter a = new Counter();
+Counter b = new Counter();
+assert(a.inc() == 1, "bare field assignment increments the instance field");
+assert(a.inc() == 2, "second call keeps the instance value");
+assert(a.count == 2, "the instance field holds the new value");
+assert(b.count == 0, "another instance is untouched by a.inc()");
+assert((new Counter()).count == 0, "the class-level default is not mutated");
+assert(b.inc() == 1, "a second instance counts from its own default");
+
+// this.field still works and is the same slot as the bare name
+class ViaThis {
+    n = 0;
+    seq bump() { this.n = this.n + 5; return n; }
+}
+ViaThis vt = new ViaThis();
+assert(vt.bump() == 5, "this.field and the bare name hit the same slot");
+
+// --- 2. Mutable field defaults are not shared -------------------------------
+class Bag {
+    items = [];
+    tags = {};
+}
+Bag x = new Bag();
+Bag y = new Bag();
+x.items.push("a");
+y.items.push("b");
+assert(len(x.items) == 1, "x.items holds one element");
+assert(len(y.items) == 1, "y.items is a separate list");
+assert(x.items[0] == "a", "x.items[0] is x's element");
+assert(y.items[0] == "b", "y.items[0] is y's element");
+x.tags["k"] = 1;
+assert(x.tags["k"] == 1, "x.tags got the key");
+assert(y.tags["k"] == null, "y.tags is a separate dict");
+// A class-level default read directly is still the shared default, and the
+// instance copy is taken at construction, so a later default change is not seen.
+Bag z = new Bag();
+assert(len(z.items) == 0, "a fresh instance starts with an empty list");
+
+// --- 3. try / catch / finally ordering --------------------------------------
+dyn order = [];
+seq thrower() {
+    try {
+        order.push("try");
+        throw "boom";
+    } catch (e) {
+        order.push("catch");
+    } finally {
+        order.push("finally");
+    }
+}
+thrower();
+assert(len(order) == 3, "all three sections ran once");
+assert(order[0] == "try", "try body first");
+assert(order[1] == "catch", "catch body before finally");
+assert(order[2] == "finally", "finally last");
+
+// finally still runs when nothing is thrown
+dyn order2 = [];
+try {
+    order2.push("try");
+} catch (e) {
+    order2.push("catch");
+} finally {
+    order2.push("finally");
+}
+assert(len(order2) == 2, "no catch ran");
+assert(order2[1] == "finally", "finally runs after a clean try body");
+
+// --- 4. Too many positional arguments is an error ---------------------------
+seq oneArg(a) { return a; }
+dyn tooManyFailed = false;
+dyn tooManyCode = "";
+try {
+    oneArg(1, 2, 3);
+} catch (e) {
+    tooManyFailed = true;
+    tooManyCode = e["code"];
+}
+assert(tooManyFailed, "extra positional arguments are rejected");
+assert(tooManyCode == "E_ARG_402", "extra positional arguments use E_ARG_402");
+assert(oneArg(7) == 7, "the exact arity still works");
+// Too few arguments keeps its existing diagnostic.
+dyn tooFewCode = "";
+try {
+    oneArg();
+} catch (e) {
+    tooFewCode = e["code"];
+}
+assert(tooFewCode == "E_ARG_401", "missing arguments still use E_ARG_401");
+
+class OneParam {
+    v;
+    seq OneParam(v) { this.v = v; }
+}
+dyn ctorTooMany = false;
+try {
+    new OneParam(1, 2);
+} catch (e) {
+    ctorTooMany = true;
+}
+assert(ctorTooMany, "a constructor rejects extra positional arguments");
+
+// --- 5. Lifecycle hooks across inheritance ----------------------------------
+// Hooks are declared as `+N>method;` and refer to a method of the same class.
+dyn hooks = [];
+class BaseH {
+    seq BaseH() { hooks.push("base:ctor"); }
+    seq baseInit() { hooks.push("base:hook1"); }
+    seq baseInit2() { hooks.push("base:hook2"); }
+    +1>baseInit;
+    +2>baseInit2;
+    seq baseFini() { hooks.push("base:fini"); }
+    ~2>baseFini;
+    seq ~BaseH() { hooks.push("base:dtor"); }
+}
+class DerivedH : BaseH {
+    seq DerivedH() { hooks.push("derived:ctor"); }
+    seq derivedInit() { hooks.push("derived:hook"); }
+    +1>derivedInit;
+    seq derivedFini() { hooks.push("derived:fini"); }
+    ~2>derivedFini;
+    seq ~DerivedH() { hooks.push("derived:dtor"); }
+}
+DerivedH dh = new DerivedH();
+assert(hooks[0] == "derived:ctor", "the called constructor runs first");
+assert(hooks[1] == "base:hook1", "base constructor hook 1 runs");
+assert(hooks[2] == "base:hook2", "base constructor hook 2 runs in order");
+assert(hooks[3] == "derived:hook", "derived constructor hook runs last");
+assert(len(hooks) == 4, "each constructor hook ran exactly once");
+
+dyn beforeDelete = len(hooks);
+delete dh;
+// Destructor order: every declared ~N> hook (derived-to-base), then every
+// `seq ~ClassName()` destructor (derived-to-base).
+assert(len(hooks) == beforeDelete + 4, "four destructor callbacks ran");
+assert(hooks[beforeDelete] == "derived:fini", "derived ~N> hook first");
+assert(hooks[beforeDelete + 1] == "base:fini", "base ~N> hook second");
+assert(hooks[beforeDelete + 2] == "derived:dtor", "derived ~Class destructor third");
+assert(hooks[beforeDelete + 3] == "base:dtor", "base ~Class destructor last");
+
+// --- 6. super.method() reaches the base implementation ----------------------
+class Animal {
+    seq speak() { return "animal"; }
+    seq name() { return "animal-name"; }
+}
+class Dog : Animal {
+    seq speak() { return "dog(" + super.speak() + ")"; }
+    seq name() { return "dog:" + super.name(); }
+}
+Dog d = new Dog();
+assert(d.speak() == "dog(animal)", "super.speak() calls the base method");
+assert(d.name() == "dog:animal-name", "super works for a second method");
+assert((new Animal()).speak() == "animal", "the base class is unchanged");
+
+// super through three levels: each level calls exactly one step up.
+class A3 { seq who() { return "A3"; } }
+class B3 : A3 { seq who() { return "B3>" + super.who(); } }
+class C3 : B3 { seq who() { return "C3>" + super.who(); } }
+assert((new C3()).who() == "C3>B3>A3", "super walks one level at a time");
+
+// --- 7. A hook named like a builtin still resolves --------------------------
+dyn builtinHookRan = false;
+class BuiltinHook {
+    seq finish() { builtinHookRan = true; }
+    ~1>finish;
+}
+BuiltinHook bh = new BuiltinHook();
+delete bh;
+assert(builtinHookRan, "the declared hook runs");
+
+// The same method named after a builtin must still be reachable as a hook:
+// lookup used to walk into the global scope and bind the builtin instead.
+dyn lenHookRan = false;
+class LenHook {
+    seq len() { lenHookRan = true; }
+    ~1>len;
+}
+LenHook lh = new LenHook();
+delete lh;
+assert(lenHookRan, "a destructor hook named 'len' runs instead of the builtin");
+
+// --- 8. Unresolvable heritage is a diagnostic, not a silent downgrade ------
+dyn baseLaterCode = "";
+try {
+    class Early : NotYetDeclared { }
+} catch (e) {
+    baseLaterCode = e["code"];
+}
+assert(baseLaterCode == "E_SEMANTIC_403", "a forward/unknown base class is an error");
+
+dyn selfInheritCode = "";
+try {
+    class Selfish : Selfish { }
+} catch (e) {
+    selfInheritCode = e["code"];
+}
+assert(selfInheritCode == "E_SEMANTIC_403",
+       "a class cannot inherit from itself (it is not yet a class in scope)");
+
+// A declared interface is still accepted in the heritage position.
+interface Marker { seq nothing(); }
+class Implementing : Marker {
+    seq nothing() { return 1; }
+}
+assert((new Implementing()).nothing() == 1, "a declared interface is not mistaken for a class");
+
+// A method read as a value keeps its receiver.
+class Greeter {
+    prefix;
+    seq Greeter(p) { this.prefix = p; }
+    seq greet(name) { return this.prefix + name; }
+}
+Greeter g = new Greeter("hi ");
+dyn greetRef = g.greet;
+assert(greetRef("bob") == "hi bob", "a detached method keeps its instance");
+Greeter g2 = new Greeter("yo ");
+dyn greetRef2 = g2.greet;
+assert(greetRef2("am") == "yo am", "each detached method keeps its own instance");
+assert(g.greet("x") == "hi x", "the original method call still works");
+
+Terminal.Out("All semantics fix tests passed!\n");

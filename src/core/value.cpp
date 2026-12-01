@@ -363,6 +363,10 @@ void ClassDef::trace(std::unordered_set<GCObject*>& visited) {
     if (visited.count(this)) return;
     visited.insert(this);
     
+    if (base) {
+        base->mark();
+        base->trace(visited);
+    }
     if (methods) {
         for (const auto& [name, entry] : methods->vars()) {
             traceValueImpl(entry.value, visited);

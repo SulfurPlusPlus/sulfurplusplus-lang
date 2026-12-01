@@ -203,7 +203,7 @@ print("math.E = ", math.E);
 
 Run:
 ```bash
-./build/combust run test_mymath.sfpp
+./build/sfpp test_mymath.sfpp
 ```
 
 Output:

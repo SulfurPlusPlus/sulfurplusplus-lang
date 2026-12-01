@@ -65,7 +65,7 @@ src/
 │   ├── json.sfpp
 │   └── builtin.sfpp
 └── tools/          # CLI tools
-    ├── combust.cpp   # Main CLI (REPL, compile, run)
+    ├── combust.cpp   # sfpp CLI (REPL, compile, run)
     ├── compiler.cpp  # AOT compiler
     ├── sfpm.cpp      # Package manager
     ├── lsp.cpp       # Language Server Protocol
@@ -101,7 +101,7 @@ src/
 - Follow existing patterns for native bindings in `src/tools/`
 
 #### CLI Tools (`src/tools/`)
-- **combust**: Main entry point, REPL, compilation pipeline
+- **sfpp** (`src/tools/combust.cpp`): Main entry point, REPL, compilation pipeline
 - **sfpm**: Package manager (init, run, test, bench, fmt, lint, build, install)
 - **lsp**: Language Server Protocol for VS Code
 - **debugger**: Interactive debugging (DAP support)

@@ -81,7 +81,7 @@ static void printErrorContext(const std::string& filename, int errorLine, const 
 static void printBanner() {
     std::cerr
         << "+-----------------------------------+\n"
-        << "|  combust - Sulfur++ Runtime  |\n"
+        << "|  sfpp - Sulfur++ Runtime      |\n"
         << "+-----------------------------------+\n";
 }
 
@@ -101,18 +101,110 @@ static void runREPL(bool debug, bool jit) {
     interp.injectBuiltinsIntoGlobal();
 
     std::string line;
+    std::string buffer;
+    int parenDepth = 0;
+    int braceDepth = 0;
+    int bracketDepth = 0;
+
+    // Count bracket nesting while ignoring string/char literals and // comments,
+    // so input such as Terminal.Out("(") does not look like an unfinished line.
+    auto scanLine = [](const std::string& text, int& parens, int& braces, int& brackets) {
+        bool inString = false, inChar = false;
+        for (size_t i = 0; i < text.size(); ++i) {
+            char c = text[i];
+            if (inString) {
+                if (c == '\\' && i + 1 < text.size()) ++i;
+                else if (c == '"') inString = false;
+                continue;
+            }
+            if (inChar) {
+                if (c == '\\' && i + 1 < text.size()) ++i;
+                else if (c == '\'') inChar = false;
+                continue;
+            }
+            if (c == '/' && i + 1 < text.size() && text[i + 1] == '/') break;
+            if (c == '"') { inString = true; continue; }
+            if (c == '\'') { inChar = true; continue; }
+            if (c == '(') ++parens;
+            else if (c == ')') --parens;
+            else if (c == '{') ++braces;
+            else if (c == '}') --braces;
+            else if (c == '[') ++brackets;
+            else if (c == ']') --brackets;
+        }
+    };
+
+    auto parseSource = [](const std::string& src) {
+        Lexer lex(src, "<repl>");
+        auto tokens = lex.tokenize();
+        Parser par(std::move(tokens));
+        return par.parse();
+    };
+
     while (true) {
-        std::cerr << "\nsfpp> ";
+        std::string prompt = (parenDepth > 0 || braceDepth > 0 || bracketDepth > 0) ? "... " : "sfpp> ";
+        std::cerr << "\n" << prompt;
         if (!std::getline(std::cin, line)) break;
+
         if (line == "exit" || line == "quit") break;
-        if (line.empty()) continue;
+
+        if (buffer.empty() && line.empty()) continue;
+
+        buffer += line + "\n";
+
+        scanLine(line, parenDepth, braceDepth, bracketDepth);
+
+        // Continue reading if brackets are unmatched
+        if (parenDepth > 0 || braceDepth > 0 || bracketDepth > 0) {
+            continue;
+        }
+
+        // Reset depth counters
+        parenDepth = braceDepth = bracketDepth = 0;
+
         try {
             auto start = std::chrono::high_resolution_clock::now();
-            Lexer lex(line, "<repl>");
-            auto tokens = lex.tokenize();
-            Parser par(std::move(tokens));
-            auto stmts = par.parse();
-            interp.run(stmts, "<repl>");
+            std::vector<StmtPtr> stmts;
+            try {
+                stmts = parseSource(buffer);
+            } catch (SulfurError&) {
+                // REPL convenience: a line ending without ';' is retried with one
+                // appended, so interactive input does not require semicolons.
+                std::string trimmed = buffer;
+                while (!trimmed.empty() && std::isspace(static_cast<unsigned char>(trimmed.back())))
+                    trimmed.pop_back();
+                if (trimmed.empty() || trimmed.back() == ';')
+                    throw;
+                stmts = parseSource(trimmed + ";");
+            }
+
+            if (stmts.empty()) {
+                buffer.clear();
+                continue;
+            }
+
+            // For REPL: evaluate all but the last statement normally
+            // For the last statement, if it's an expression, print its result
+            for (size_t i = 0; i < stmts.size(); ++i) {
+                if (i == stmts.size() - 1) {
+                    // Check if last statement is an expression statement
+                    if (auto *es = std::get_if<ExprStmt>(&stmts[i]->data)) {
+                        ValuePtr result = interp.evalREPLExpr(*es->expr);
+                        if (!result->isNull()) {
+                            std::cerr << "\n\033[90m=> \033[0m" << result->toString() << "\n";
+                        }
+                    } else {
+                        std::vector<StmtPtr> singleStmt;
+                        singleStmt.push_back(std::move(stmts[i]));
+                        interp.run(singleStmt, "<repl>");
+                    }
+                } else {
+                    std::vector<StmtPtr> singleStmt;
+                    singleStmt.push_back(std::move(stmts[i]));
+                    interp.run(singleStmt, "<repl>");
+                }
+            }
+
             if (debug) {
                 auto end = std::chrono::high_resolution_clock::now();
                 double duration = std::chrono::duration<double, std::milli>(end - start).count();
@@ -130,6 +222,8 @@ static void runREPL(bool debug, bool jit) {
         } catch (std::exception& e) {
             std::cerr << "\033[31;1mError: " << e.what() << "\033[0m\n";
         }
+
+        buffer.clear();
     }
 }
 
@@ -217,7 +311,7 @@ static int runInit(const std::string& name) {
             << (enableFlash ? "unsafe = true\n" : "")
             << "\n"
             << "[toolchain]\n"
-            << "sfpp = \"1.0.3\"\n";
+            << "sfpp = \"2.0.0\"\n";
         pkg.close();
 
         std::filesystem::create_directories(projPath / "src");
@@ -399,14 +493,14 @@ int main(int argc, char* argv[]) {
             outputPath = argv[++i];
         }
         else if (arg == "--version" || arg == "-v") {
-            std::cout << "combust " << __COMBUST_VERSION__ << " (Sulfur++ Runtime)\n";
+            std::cout << "sfpp " << __COMBUST_VERSION__ << " (Sulfur++ Runtime)\n";
             return 0;
         }
         else if (arg == "--help" || arg == "-h") {
             std::cout <<
-                "combust - The Sulfur++ Execution Engine\n\n"
+                "sfpp - The Sulfur++ Execution Engine\n\n"
                 "USAGE:\n"
-                "    combust [OPTIONS] [FILE]\n\n"
+                "    sfpp [OPTIONS] [FILE]\n\n"
                 "DESCRIPTION:\n"
                 "    Executes Sulfur++ scripts (.sfpp, .spp). If no file is provided, an interactive\n"
                 "    REPL session is started.\n\n"

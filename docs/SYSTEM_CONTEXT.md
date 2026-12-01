@@ -164,11 +164,11 @@ loads binary symbols (`.so`, `.dll`, `.a`).
 | Feature | Status |
 |---|---|
 | Parser & AST (static/dynamic types) | ✅ Complete |
-| `sulfur.toml` parser in sfpm | ❌ Pending |
-| Borrow checker in semantic analyzer | ❌ Pending |
-| GC implementation (§306) | ❌ Pending |
+| `sulfur.toml` parser in sfpm | ✅ Complete |
+| Borrow checker in semantic analyzer | ✅ Basic implementation |
+| GC implementation (§306) | ❌ Pending (uses `shared_ptr` ref-counting) |
 | `weak_ref<T>` | ❌ Pending |
-| Destructuring assignment | ❌ Pending |
+| Destructuring assignment | ✅ Complete |
 
 ---
 

@@ -116,6 +116,12 @@ static int runLint(const std::string& target) {
 
 static std::string g_argv0;
 
+// std::system returns a wait status on POSIX (e.g. 256 for exit code 1).
+// Normalise it so main() never truncates a failure into success.
+static int systemStatus(int status) {
+    return status == 0 ? 0 : 1;
+}
+
 static std::string getSfppCmd() {
     if (!g_argv0.empty()) {
         try {
@@ -141,7 +147,7 @@ static std::string getSfppCmd() {
 static int runBench() {
     if (fs::exists("benchmarks/run_benchmarks.sfpp")) {
         std::string cmd = getSfppCmd() + " benchmarks/run_benchmarks.sfpp";
-        return std::system(cmd.c_str());
+        return systemStatus(std::system(cmd.c_str()));
     }
     std::cerr << "[sfpm] Benchmark script not found.\n";
     return 1;
@@ -186,7 +192,7 @@ static int initProject(const std::string& name) {
         << "opt-level = 0\n"
         << "\n"
         << "[toolchain]\n"
-        << "sfpp = \"1.0.3\"\n";
+        << "sfpp = \"2.0.0\"\n";
     pkg.close();
 
     // Create src/main.sfpp
@@ -258,13 +264,13 @@ static int runProject(const std::string& target) {
     }
 
     std::string cmd = getSfppCmd() + " " + script;
-    return std::system(cmd.c_str());
+    return systemStatus(std::system(cmd.c_str()));
 }
 
 static int testProject() {
 #ifdef _WIN32
     if (fs::exists("run_tests.cmd")) {
-        return std::system("run_tests.cmd");
+        return systemStatus(std::system("run_tests.cmd"));
     }
 #endif
     std::cout << "[sfpm] Running tests in tests/ ...\n";
@@ -356,18 +362,9 @@ static int buildProject() {
         }
     }
 
-    std::string cmdStr;
-#ifdef _WIN32
-    cmdStr = "combust.cmd --compile " + entry + " -o " + out;
-#else
-    cmdStr = "combust --compile " + entry + " -o " + out;
-#endif
+    std::string cmdStr = getSfppCmd() + " --compile " + entry + " -o " + out;
     if (toml.build.opt_level > 0) {
-#ifdef _WIN32
         cmdStr += " -O" + std::to_string(toml.build.opt_level);
-#else
-        cmdStr += " -O" + std::to_string(toml.build.opt_level);
-#endif
     }
 
     std::cout << "[sfpm] Running: " << cmdStr << "\n";
@@ -377,7 +374,7 @@ static int buildProject() {
     } else {
         std::cerr << "[sfpm] Build failed (exit code " << result << ")\n";
     }
-    return result;
+    return systemStatus(result);
 }
 
 int main(int argc, char* argv[]) {

@@ -2,7 +2,7 @@
 setlocal enabledelayedexpansion
 
 set "PATH=%~dp0build;C:\msys64\mingw64\bin;%PATH%"
-set "COMBUST=%~dp0build\combust.exe"
+set "SFPP=%~dp0build\sfpp.exe"
 
 echo ===================================================
 echo   Sulfur++ Automated Test Suite
@@ -14,7 +14,7 @@ set FAILED=0
 
 for %%F in ("%~dp0tests\*.sfpp") do (
     echo [RUNNING] %%~nxF...
-    "%COMBUST%" "%%F" > "%TEMP%\sulfur_test_out.txt" 2>&1
+    "%SFPP%" "%%F" > "%TEMP%\sulfur_test_out.txt" 2>&1
     if !ERRORLEVEL! EQU 0 (
         echo [PASS] %%~nxF
         set /a PASSED+=1

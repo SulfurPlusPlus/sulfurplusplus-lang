@@ -615,7 +615,7 @@ class RuntimeAPI {
     seq init() { this.startTime = time.micros(); }
     seq uptimeMillis() { return (time.micros() - this.startTime) / 1000; }
     seq uptimeSeconds() { return (time.micros() - this.startTime) / 1000000.0; }
-    seq getEngineName() { return "combust"; }
+    seq getEngineName() { return "sfpp"; }
     seq getLanguage() { return "Sulfur++"; }
 }
 ```

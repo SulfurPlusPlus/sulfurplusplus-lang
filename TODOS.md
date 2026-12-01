@@ -5,9 +5,9 @@ todo:
 - [x] Pipeline operator `|>`
 - [x] Single version system (SFPP_VERSION_STRING)
 - [x] Install/uninstall scripts for Linux/macOS/Windows (with PATH management)
-- [x] CLI flags: --debug, --lang-constants, --tokens, --parse-only, --ast, --list-modules, --list-builtins
+- [~] CLI flags: `--debug` implemented; `--lang-constants`, `--tokens`, `--parse-only`, `--ast`, `--list-modules`, `--list-builtins` are accepted but not implemented
 - [x] Object.freeze() / Object.seal() (like JavaScript)
-- [x] Embedded support (Arduino/ESP32) - LLVM AOT to object files
+- [x] Embedded support (Arduino/ESP32) — LLVM AOT source + crt0/linker scripts in `src/llvm/` (backend disabled by default; not wired to the CLI yet)
 - [x] Package manager (sfpp -i / --install / --uninstall / --list-packages / --sync)
 - [x] Parser: support `->` return type notation in function signatures
 - [x] Package manager: dependency resolution + lockfile (sfpp-lock.toml, --sync, auto-update sfpp-project.toml)
@@ -40,18 +40,18 @@ todo:
   - [x] FFI call expressions (dlopen/dlsym runtime binding for imported modules)
   - [x] Module import resolution for AOT (linking imported module symbols)
   - [x] AOT optimizations (dead code elimination, constant folding, inline)
-  - [ ] Full closure support for lambda captures (captures from enclosing scope)
+  - [ ] Full closure support for lambda captures in the LLVM AOT path (interpreter closures work)
 - [x] REPL history and completion (readline/editline)
-- [x] Cross-compilation to real boards (ESP-IDF, AVR-GCC, flashing)
+- [~] Cross-compilation to real boards (ESP-IDF, AVR-GCC, flashing) — linker scripts/crt0 exist, CLI/flashing not wired
 
 ### Remaining work:
-- [ ] Build verification (compile and test all changes)
-- [ ] Test suite for AOT features
-- [ ] User documentation for new features
-- [ ] Linker scripts for ESP32/AVR embedded targets (esp32.ld)
-- [ ] Startup code (crt0) for embedded targets
+- [x] Build verification (build + `ctest`: 41/41 pass)
+- [x] Test suite for the `--compile` pipeline (`tests/aot_test.sh`, registered in CTest as `native_compile_pipeline`)
+- [x] User documentation for new features (`docs/LSP.md`, `docs/CLASSES.md`, `docs/MIGRATION_GUIDE.md`, etc.)
+- [x] Linker scripts for ESP32/AVR embedded targets (`src/llvm/esp32.ld`, `src/llvm/avr.ld`)
+- [x] Startup code (crt0) for embedded targets (`src/llvm/esp32_crt0.S`, `src/llvm/avr_crt0.S`)
+- [ ] Wire the LLVM AOT backend to the CLI (`USE_LLVM` is forced OFF; no `--aot` flag)
 - [ ] Auto-detect serial port for flashing
-- [ ] Full closure support for lambda captures
 
 .-------.
 |  o o  |  Sulfur Cube:

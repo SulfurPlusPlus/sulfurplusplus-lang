@@ -1,0 +1,149 @@
+// OOP: constructors, inheritance, lifecycle hooks, struct literals.
+import std/io as io;
+
+seq assert(cond, name) {
+    if (!cond) {
+        Terminal.Out("FAIL: ", name, "\n");
+        throw "Assertion failed: " + name;
+    }
+    Terminal.Out("PASS: ", name, "\n");
+}
+
+// --- 1. Constructor spelled `init` (documented form) -----------------------
+class Account {
+    owner;
+    balance;
+    seq init(owner, balance) {
+        this.owner = owner;
+        this.balance = balance;
+    }
+    seq deposit(n) {
+        this.balance = this.balance + n;
+        return this.balance;
+    }
+}
+dyn acc = new Account("Ana", 100);
+assert(acc.owner == "Ana", "init constructor binds first arg");
+assert(acc.balance == 100, "init constructor binds second arg");
+assert(acc.deposit(50) == 150, "method mutates instance state");
+
+// --- 2. Constructor spelled like the class name (older form) --------------
+class Legacy {
+    v;
+    seq Legacy(v) { this.v = v; }
+}
+assert((new Legacy(7)).v == 7, "ClassName constructor still works");
+
+// --- 3. Typed field declarations ------------------------------------------
+class Typed {
+    str label;
+    int_64 count = 5;
+    seq Typed(label) { this.label = label; }
+}
+dyn t = new Typed("box");
+assert(t.label == "box", "typed field accepts constructor value");
+assert(t.count == 5, "typed field keeps its declared default");
+
+// --- 4. Class with no constructor -----------------------------------------
+class Empty { }
+dyn e = new Empty();
+assert(e != null, "class without a constructor instantiates");
+
+// --- 5. Inheritance -------------------------------------------------------
+class Animal {
+    name;
+    seq Animal(n) { this.name = n; }
+    seq speak() { return this.name + " makes a sound"; }
+    seq describe() { return "named " + this.name; }
+}
+class Dog : Animal {
+    seq Dog(n) { this.name = n; }
+    seq speak() { return this.name + " barks"; }
+}
+dyn a = new Animal("Cat");
+dyn d = new Dog("Rex");
+assert(a.speak() == "Cat makes a sound", "base method on base instance");
+assert(d.speak() == "Rex barks", "derived method overrides base");
+assert(d.describe() == "named Rex", "inherited method reads this.field");
+assert(d.name == "Rex", "inherited field is reachable");
+
+// --- 6. Interface implementation ------------------------------------------
+interface Shape {
+    seq area();
+}
+class Square : Shape {
+    seq area() { return 4; }
+}
+assert((new Square()).area() == 4, "class implements interface");
+
+// --- 7. Struct literal ----------------------------------------------------
+struct Point { x: int_32; y: int_32; }
+dyn p = Point { x: 10, y: 20 };
+assert(p.x == 10, "struct literal first field");
+assert(p.y == 20, "struct literal second field");
+
+// --- 8. Lifecycle hooks ---------------------------------------------------
+dyn log = [];
+class Sensor {
+    fd;
+    +1>init;
+    +2>setup;
+    ~2>teardown;
+    ~1>cleanup;
+    seq init() { this.fd = 42; log.push("init"); }
+    seq setup() { log.push("setup"); }
+    seq cleanup() { log.push("cleanup"); }
+    seq teardown() { log.push("teardown"); }
+}
+dyn s = new Sensor();
+assert(log[0] == "init" && log[1] == "setup", "ctor hooks run in ascending order");
+assert(log.length() == 2, "constructor does not run a hooked method twice");
+assert(s.fd == 42, "ctor hook body ran");
+delete s;
+assert(log[2] == "teardown" && log[3] == "cleanup", "dtor hooks run in descending order");
+assert(log.length() == 4, "destructor ran exactly the declared hooks");
+
+// --- 9. Destructor is not double-invoked ---------------------------------
+dyn dlog = [];
+class Res {
+    seq ~Res() { dlog.push("dtor"); }
+    seq cleanup() { dlog.push("cleanup"); }
+}
+dyn r = new Res();
+delete r;
+assert(dlog.length() == 1 && dlog[0] == "dtor", "~Class suppresses cleanup fallback");
+
+// --- 10. Inherited method call after base class goes out of scope --------
+dyn factory = null;
+{
+    class Base {
+        v;
+        seq Base(v) { this.v = v; }
+        seq get() { return this.v; }
+    }
+    factory = seq(v) { return new Base(v); };
+}
+assert(factory(3).get() == 3, "closure over class defined in exited block");
+
+// --- 11. Inherited methods must not be shadowed by same-named builtins ------
+// `get` and `read` also exist as global builtins; method lookup used to walk
+// into the global scope and bind the builtin instead of the inherited method.
+class Base1 { seq get() { return "from-base-get"; } }
+class Base2 { seq read() { return "from-base-read"; } }
+class Derived1 : Base1 { }
+class Derived2 : Base2 { }
+assert((new Derived1()).get() == "from-base-get", "inherited 'get' beats global builtin");
+assert((new Derived2()).read() == "from-base-read", "inherited 'read' beats global builtin");
+
+// --- 12. Only the class's own constructor runs on instantiation ------------
+// A derived class with no constructor must not implicitly run the base one.
+class WithCtor {
+    n;
+    seq WithCtor(n) { this.n = n; }
+}
+class NoCtor : WithCtor { }
+dyn nc = new NoCtor();
+assert(nc != null, "derived class with no constructor instantiates");
+assert(nc.n == null, "base constructor is not implicitly invoked");
+
+Terminal.Out("All OOP tests passed!\n");

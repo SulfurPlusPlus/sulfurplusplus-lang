@@ -215,8 +215,26 @@ void SemanticAnalyzer::visitClassDecl(const ClassDeclStmt& stmt) {
     symTable_.define(Symbol("this", makeClassType(stmt.name), true, stmt.line));
     symTable_.define(Symbol("self", makeClassType(stmt.name), true, stmt.line));
 
+    // Constructor and lifecycle hooks are part of the class contract; declaring
+    // them keeps `seq init(...)` from being reported as an unused definition.
+    if (!stmt.superClass.empty()) {
+        symTable_.define(Symbol(stmt.superClass, makeClassType(stmt.superClass), false, stmt.line));
+    }
+    for (const auto& hook : stmt.lifecycle) {
+        symTable_.define(Symbol(hook.name, makeAnyType(), true, hook.line));
+    }
+
     for (const auto& m : stmt.members) {
-        if (m) visitStmt(*m);
+        if (!m) continue;
+        // A constructor may be written as `seq init(...)`; register it under both
+        // the class name and `init` so either spelling resolves as a member.
+        if (auto* fn = std::get_if<FnDeclStmt>(&m->data)) {
+            bool isCtor = fn->isConstructor || fn->name == stmt.name || fn->name == "init";
+            if (isCtor && fn->name != stmt.name) {
+                symTable_.define(Symbol(stmt.name, makeAnyType(), true, fn->line));
+            }
+        }
+        visitStmt(*m);
     }
     symTable_.exitScope();
     mutableBorrows_.clear();

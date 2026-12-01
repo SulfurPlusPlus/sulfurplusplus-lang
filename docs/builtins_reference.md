@@ -647,9 +647,9 @@ throw "Connection failed (NETWORK:CONN_001) — Verify server is running";
 
 | Name | Type | Example |
 |------|------|---------|
-| `RUNTIME_VERSION` | str | "0.1.0" |
-| `SULFUR_VERSION` | str | "0.1.0" |
-| `COMBUST_VERSION` | str | "0.1.0" |
+| `RUNTIME_VERSION` | str | "2.0.0" |
+| `SULFUR_VERSION` | str | "2.0.0" |
+| `COMBUST_VERSION` | str | "2.0.0" |
 | `BUILD_MODE` | str | "debug" / "release" |
 | `DEBUG_MODE` | bool | false |
 

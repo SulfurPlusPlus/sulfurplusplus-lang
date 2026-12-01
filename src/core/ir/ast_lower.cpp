@@ -205,7 +205,10 @@ void ASTLowerer::lowerClassDecl(const ClassDeclStmt& stmt) {
             loopHeaderBlock_ = -1;
             loopExitBlock_ = -1;
 
-            std::string methodName = stmt.name + "." + fn->name;
+            // Constructors are emitted under the class name regardless of whether
+            // the source spelled them `seq init(...)` or `seq ClassName(...)`.
+            bool isCtor = fn->isConstructor || fn->name == stmt.name || fn->name == "init";
+            std::string methodName = stmt.name + "." + (isCtor ? stmt.name : fn->name);
             IRFunction irFn;
             irFn.name = methodName;
             irFn.returnType = parseTypeName(fn->retType);

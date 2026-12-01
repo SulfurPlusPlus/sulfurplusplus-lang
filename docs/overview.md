@@ -12,13 +12,13 @@ Welcome to **Sulfur++**!
   mkdir build && cd build
   cmake .. && cmake --build . --config Release
   # Run REPL
-  ./combust
+  ./sfpp
   ```
 - **First program** (`hello.sfpp`):
   ```sfpp
   import std/io as io;
   io.Terminal.Out("Hello, Sulfur++!");
   ```
-  Run with `combust hello.sfpp`.
+  Run with `sfpp hello.sfpp`.
 
 For deeper tutorials, see the other docs in this folder.

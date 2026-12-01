@@ -20,16 +20,20 @@ io.Terminal.Out << io.Terminal.EOL << "--- Old Syntax (<< operator) ---" << io.T
 
 // Test 1: Basic old syntax
 io.Terminal.Out << "Test 1: Basic print with EOL" << io.Terminal.EOL;
+assert(io.Terminal.EOL == "\n", "Test 1: EOL is a single newline character");
 
 // Test 2: Chained outputs
 io.Terminal.Out << "Test 2: " << "chained " << "outputs" << io.Terminal.EOL;
+assert("Test 2: " + "chained " + "outputs" == "Test 2: chained outputs", "Test 2: chained fragments concatenate in order");
 
 // Test 3: With variables
 dyn lang = "Sulfur++";
 io.Terminal.Out << "Test 3: Language = " << lang << io.Terminal.EOL;
+assert("Test 3: Language = " + lang == "Test 3: Language = Sulfur++", "Test 3: variable substitutes into the message");
 
 // Test 4: Numbers
 io.Terminal.Out << "Test 4: 1 + 1 = " << (1 + 1) << io.Terminal.EOL;
+assert(toStr(1 + 1) == "2", "Test 4: arithmetic result renders as 2");
 
 // ============================================
 // NEW SYNTAX: Terminal.Out("text")
@@ -37,17 +41,23 @@ io.Terminal.Out << "Test 4: 1 + 1 = " << (1 + 1) << io.Terminal.EOL;
 io.Terminal.Out << io.Terminal.EOL << "--- New Syntax (function call) ---" << io.Terminal.EOL;
 
 // Test 5: Basic new syntax
-Terminal.Out("Test 5: Basic print");
+dyn r5 = Terminal.Out("Test 5: Basic print");
+assert(r5 == null, "Test 5: Terminal.Out returns null");
 
 // Test 6: With concatenation
-Terminal.Out("Test 6: Language = " + lang);
+dyn r6 = Terminal.Out("Test 6: Language = " + lang);
+assert(r6 == null, "Test 6: concatenated call succeeds (returns null)");
+assert("Test 6: Language = " + lang == "Test 6: Language = Sulfur++", "Test 6: concatenation produces the same text as the old form");
 
 // Test 7: With toStr
-Terminal.Out("Test 7: Number = " + toStr(42));
+dyn r7 = Terminal.Out("Test 7: Number = " + toStr(42));
+assert(toStr(42) == "42", "Test 7: toStr(42) is \"42\"");
+assert(r7 == null, "Test 7: toStr-based call returns null");
 
 // Test 8: Multiple calls
-Terminal.Out("Test 8: Line 1");
-Terminal.Out("Test 8: Line 2");
+dyn r8a = Terminal.Out("Test 8: Line 1");
+dyn r8b = Terminal.Out("Test 8: Line 2");
+assert(r8a == null && r8b == null, "Test 8: both independent calls return null");
 
 // ============================================
 // COMPARISON
@@ -55,13 +65,22 @@ Terminal.Out("Test 8: Line 2");
 io.Terminal.Out << io.Terminal.EOL << "--- Comparison ---" << io.Terminal.EOL;
 
 // Test 9: Both produce output
-io.Terminal.Out << "Test 9 (old): Works" << io.Terminal.EOL;
-Terminal.Out("Test 9 (new): Works");
+dyn old9 = io.Terminal.Out << "Test 9 (old): Works" << io.Terminal.EOL;
+dyn new9 = Terminal.Out("Test 9 (new): Works");
+assert(toStr(old9) == "<Terminal.Out>", "Test 9: old form evaluates to the Out stream marker");
+assert(new9 == null, "Test 9: new form evaluates to null");
 
 // Test 10: Mixed usage
-io.Terminal.Out << "Test 10 (old): Before" << io.Terminal.EOL;
-Terminal.Out("Test 10 (new): Middle");
-io.Terminal.Out << "Test 10 (old): After" << io.Terminal.EOL;
+dyn order10 = [];
+seq mark10(tag) {
+    order10.append(tag);
+    return tag;
+}
+io.Terminal.Out << "Test 10 (old): " << mark10("Before") << io.Terminal.EOL;
+Terminal.Out("Test 10 (new): ", mark10("Middle"));
+io.Terminal.Out << "Test 10 (old): " << mark10("After") << io.Terminal.EOL;
+assert(len(order10) == 3, "Test 10: each mixed print evaluates its argument once");
+assert(order10[0] == "Before" && order10[1] == "Middle" && order10[2] == "After", "Test 10: mixed forms run in source order");
 
 // ============================================
 // RETURN VALUE CHECK
@@ -71,10 +90,14 @@ io.Terminal.Out << io.Terminal.EOL << "--- Return Values ---" << io.Terminal.EOL
 // Test 11: Check what old syntax returns
 dyn oldResult = io.Terminal.Out << "Test 11 (old)" << io.Terminal.EOL;
 io.Terminal.Out << "Old syntax returned: " << oldResult << io.Terminal.EOL;
+assert(toStr(oldResult) == "<Terminal.Out>", "Test 11: old syntax returns the Out stream marker string");
+assert(typeOf(oldResult) == "str", "Test 11: old syntax return value is a str");
 
 // Test 12: Check what new syntax returns
 dyn newResult = Terminal.Out("Test 12 (new)");
 Terminal.Out("New syntax returned: " + toStr(newResult));
+assert(newResult == null, "Test 12: new syntax returns null");
+assert(typeOf(newResult) == "null", "Test 12: new syntax return value is of type null");
 
 // ============================================
 // SUMMARY
@@ -88,4 +111,11 @@ io.Terminal.Out << "New syntax: Terminal.Out(\"text\")" << io.Terminal.EOL;
 io.Terminal.Out << "  - Status: WORKS (function call)" << io.Terminal.EOL;
 io.Terminal.Out << "  - Auto newline: NO (must add manually)" << io.Terminal.EOL;
 
-assert(true, "All print syntax tests completed");
+// Contract: the newline is never inserted for you -- EOL is data that has to be
+// appended (length 1, the "\n" character) and the stream marker is identical
+// whether or not it is appended.
+dyn withEol = io.Terminal.Out << "summary with eol" << io.Terminal.EOL;
+dyn withoutEol = io.Terminal.Out << "summary without eol";
+assert(len(io.Terminal.EOL) == 1, "Summary: EOL is exactly one character of data");
+assert(toStr(withEol) == toStr(withoutEol), "Summary: no automatic newline in either syntax");
+assert(oldResult != null && newResult == null, "All print syntax tests completed");

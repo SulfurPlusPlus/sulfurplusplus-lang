@@ -33,7 +33,7 @@ cmake .. && cmake --build . --config Release
 
 ### Hello World
 ```sfpp
-#!/usr/bin/env combust
+#!/usr/bin/env sfpp
 import std/io as io;
 
 io.Terminal.Out("Hello, Sulfur++!");
@@ -41,7 +41,7 @@ io.Terminal.Out("Hello, Sulfur++!");
 
 ### Run
 ```bash
-./combust hello.sfpp
+./sfpp hello.sfpp
 ```
 
 ---
@@ -95,7 +95,7 @@ io.Terminal.Out("Hello, Sulfur++!");
 | **Interpreter** | `src/core/interpreter.cpp`, `include/interpreter.hpp` | Execution engine, builtins, JIT |
 | **Values** | `include/value.hpp`, `src/core/value.cpp` | Tagged union runtime representation |
 | **Environment** | `include/environment.hpp` | Lexical scoping, closures |
-| **Standard Library** | `src/stdlib/*.sfpp` | 16 modules, native-backed |
+| **Standard Library** | `src/stdlib/*.sfpp` | 28 modules, native-backed |
 
 ---
 
@@ -202,21 +202,21 @@ cmake --build . --config Release
 
 ### Running Tests
 ```bash
-./combust tests/basic.sfpp
-./combust tests/match.sfpp
-./combust tests/ffi.sfpp
+./sfpp tests/basic.sfpp
+./sfpp tests/match.sfpp
+./sfpp tests/ffi.sfpp
 ```
 
 ### Debugging
 ```bash
 # Debug mode (traces)
-./combust script.sfpp --debug
+./sfpp script.sfpp --debug
 
 # Force JIT
-./combust script.sfpp --jit
+./sfpp script.sfpp --jit
 
 # Watch for changes
-./combust script.sfpp --watch
+./sfpp script.sfpp --watch
 ```
 
 ---

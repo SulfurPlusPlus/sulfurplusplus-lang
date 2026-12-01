@@ -1,0 +1,44 @@
+// Test: in-program contract of the deprecated `<<` stream operator.
+//
+// This complements the CTest-level `deprecation_warning_emitted` check (which
+// only asserts that W_DEPRECATED is printed). Here we assert the runtime values
+// that the deprecation path must keep producing while the operator still
+// works, so a change that silently breaks stream chaining is caught even if
+// the warning string is untouched.
+//
+// Contract:
+//   * `stream << value` returns the originating stream marker, so chaining
+//     (`stream << a << b`) keeps writing to the same stream.
+//   * Each terminal stream exposes its own marker string.
+//   * The marker strings survive a round trip through a variable.
+
+import std/io as io;
+
+dyn checks = 0;
+
+seq check(cond, name) {
+    checks = checks + 1;
+    if (!cond) {
+        Terminal.Out("FAIL: ", name);
+        throw "Assertion failed: " + name;
+    }
+    Terminal.Out("PASS: ", name);
+}
+
+// 1. Each stream's marker is returned by the deprecated operator.
+dyn outStream = io.Terminal.Out << "to stdout" << "\n";
+dyn errStream = io.Terminal.Err << "to stderr" << "\n";
+dyn warnStream = io.Terminal.Warn << "to warn stream" << "\n";
+
+check(outStream == "<Terminal.Out>", "old << keeps Terminal.Out marker");
+check(errStream == "<Terminal.Err>", "old << keeps Terminal.Err marker");
+check(warnStream == "<Terminal.Warn>", "old << keeps Terminal.Warn marker");
+
+// 2. The returned marker is a normal string that can be reused as a stream.
+dyn chained = outStream << "chained through a stored marker" << "\n";
+check(chained == "<Terminal.Out>", "stored marker can drive further << output");
+
+// 3. New and old syntax agree on the EOL newline value.
+check(io.Terminal.EOL == "\n", "old syntax EOL equals a literal newline");
+
+Terminal.Out("All ", toStr(checks), " deprecation-contract checks passed");
