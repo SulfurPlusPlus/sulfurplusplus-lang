@@ -5618,7 +5618,9 @@ void Interpreter::registerBuiltins() {
         p /= arg->toString();
       }
     }
-    return makeStr(p.string());
+    // generic_string() keeps '/' separators on every platform, which matches
+    // how Sulfur++ programs write import/path literals.
+    return makeStr(p.generic_string());
   });
 
   defNative("path_basename", [](std::vector<ValuePtr> args) -> ValuePtr {
@@ -5628,7 +5630,7 @@ void Interpreter::registerBuiltins() {
 
   defNative("path_dirname", [](std::vector<ValuePtr> args) -> ValuePtr {
     if (args.empty()) return makeStr("");
-    return makeStr(std::filesystem::path(args[0]->toString()).parent_path().string());
+    return makeStr(std::filesystem::path(args[0]->toString()).parent_path().generic_string());
   });
 
   defNative("path_ext", [](std::vector<ValuePtr> args) -> ValuePtr {

@@ -241,17 +241,9 @@ message(STATUS "Registered ${_sfpp_test_count} Sulfur++ script test(s) from test
 # test fail whenever W_DEPRECATED is absent, independently of the script's exit
 # code -- so removing the deprecation warning breaks this test.
 # ---------------------------------------------------------------------------
-if(WIN32)
-    add_test(NAME deprecation_warning_emitted
-             COMMAND cmd /C
-                     "\"$<TARGET_FILE:sfpp>\" \"${CMAKE_CURRENT_SOURCE_DIR}/tests/28_old_syntax_warns.sfpp\" 2>&1"
-             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
-else()
-    add_test(NAME deprecation_warning_emitted
-             COMMAND sh -c
-                     "\"$<TARGET_FILE:sfpp>\" \"${CMAKE_CURRENT_SOURCE_DIR}/tests/28_old_syntax_warns.sfpp\" 2>&1"
-             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
-endif()
+add_test(NAME deprecation_warning_emitted
+         COMMAND $<TARGET_FILE:sfpp> "${CMAKE_CURRENT_SOURCE_DIR}/tests/28_old_syntax_warns.sfpp"
+         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 set_tests_properties(deprecation_warning_emitted PROPERTIES
     PASS_REGULAR_EXPRESSION "W_DEPRECATED")
 
