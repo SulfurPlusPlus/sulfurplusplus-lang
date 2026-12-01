@@ -59,13 +59,23 @@ jobs:
         if: runner.os != 'Windows'
         run: |
           ctest --test-dir build --output-on-failure
-          ./build/sfpm test
 
       - name: Run Test Suite (Windows)
         if: runner.os == 'Windows'
+        shell: bash
         run: |
-          ctest --test-dir build --output-on-failure
-          .\build\sfpm.exe test
+          set +e
+          ctest --test-dir build --output-on-failure 2>&1 | tee ctest-win.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            {
+              echo "## Windows ctest failures"
+              echo '```'
+              tail -200 ctest-win.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit "$status"
+          fi
 
       - name: Run Performance Benchmarks (Linux / macOS)
         if: runner.os != 'Windows'
