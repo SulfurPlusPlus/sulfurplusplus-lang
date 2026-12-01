@@ -5306,9 +5306,19 @@ void Interpreter::registerBuiltins() {
         if (dict->has(name)) {
             return dict->get(name);
         }
-        // Fallback: try to resolve from libc (standard C library)
-        void* libcHandle = dlopen("libc.so.6", RTLD_NOW | RTLD_LOCAL);
-        if (!libcHandle) libcHandle = dlopen("libc.so", RTLD_NOW | RTLD_LOCAL);
+        // Fallback: try to resolve from the platform C library.
+#ifdef _WIN32
+        const char* libCandidates[] = {"msvcrt.dll", "ucrtbase.dll", "kernel32.dll"};
+#elif defined(__APPLE__)
+        const char* libCandidates[] = {"/usr/lib/libSystem.B.dylib", "libSystem.B.dylib"};
+#else
+        const char* libCandidates[] = {"libc.so.6", "libc.so"};
+#endif
+        void* libcHandle = nullptr;
+        for (const char* candidate : libCandidates) {
+            libcHandle = dlopen(candidate, RTLD_NOW | RTLD_LOCAL);
+            if (libcHandle) break;
+        }
         if (libcHandle) {
             dlerror();
             void* sym = dlsym(libcHandle, name.c_str());

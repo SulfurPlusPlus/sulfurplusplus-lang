@@ -156,19 +156,19 @@ assert(animalDtorRan == true, "destructor runs on delete");
 Terminal.Out("=== SECTION 6: std/fs ===");
 
 // CRUID operations
-fs.write("/tmp/test_sulfur.txt", "Hello from Sulfur++!");
-assert(fs.exists("/tmp/test_sulfur.txt"), "fs.write and fs.exists");
+fs.write("sfpp_test29_fs.txt", "Hello from Sulfur++!");
+assert(fs.exists("sfpp_test29_fs.txt"), "fs.write and fs.exists");
 
-dyn content = fs.read("/tmp/test_sulfur.txt");
+dyn content = fs.read("sfpp_test29_fs.txt");
 assert(content == "Hello from Sulfur++!", "fs.read");
 
-fs.append("/tmp/test_sulfur.txt", "\nSecond line");
-dyn updated = fs.read("/tmp/test_sulfur.txt");
+fs.append("sfpp_test29_fs.txt", "\nSecond line");
+dyn updated = fs.read("sfpp_test29_fs.txt");
 assert(updated != content, "fs.append");
 assert(len(updated) == len(content) + 12, "fs.append adds exactly the appended bytes");
 
-fs.deleteFile("/tmp/test_sulfur.txt");
-assert(!fs.exists("/tmp/test_sulfur.txt"), "fs.deleteFile");
+fs.deleteFile("sfpp_test29_fs.txt");
+assert(!fs.exists("sfpp_test29_fs.txt"), "fs.deleteFile");
 
 // ============================================
 // SECTION 7: std/vfs - Virtual File System
@@ -225,8 +225,21 @@ assert(uartRecv != null, "UART write/read");
 // ============================================
 Terminal.Out("=== SECTION 9: std/ffi ===");
 
-// Load shared library
-dyn libc = ffi.load("libc.so.6");
+// Load shared library (cross-platform candidates)
+dyn libCandidates = ["libc.so.6", "libc.so", "libSystem.B.dylib", "msvcrt.dll", "kernel32.dll"];
+dyn libc = null;
+dyn libcName = "";
+for (candidate in libCandidates) {
+    if (libc == null) {
+        try {
+            libc = ffi.load(candidate);
+            libcName = candidate;
+        } catch (e) {
+            // try next candidate
+        }
+    }
+}
+assert(libc != null, "system C library loaded");
 
 // Call native functions
 dyn strlenLen = ffi.callInt(libc.sym("strlen"), ["Hello FFI"]);
@@ -249,10 +262,13 @@ if (libc2 != null) {
     assert(ffi.callInt(libc2.sym("strlen"), ["abc"]) == 3, "ffi.loadHeader handle resolves libc symbols");
 }
 
-// Memory operations
-dyn strPtr = ffi.callRaw(libc.sym("strdup"), ["Hello"]);
+// Memory operations (malloc/free exist on every supported platform; avoid
+// strdup, which is named _strdup on some Windows runtimes).
+dyn strPtr = ffi.callRaw(libc.sym("malloc"), [16]);
+ffi.strWrite(strPtr, 0, "Hello");
 dyn strContent = ffi.strRead(strPtr);
 assert(strContent == "Hello", "ffi.strRead");
+ffi.callVoid(libc.sym("free"), [strPtr]);
 
 // Type sizes
 assert(ffi.sizeof("int") == 4, "ffi.sizeof int");
@@ -273,7 +289,7 @@ assert(builtinLen([1, 2, 3]) == 3, "ffi.builtin result is callable");
 dyn closeResult = libc.close();
 assert(closeResult == null, "ffi.close returns null");
 
-dyn libc3 = ffi.load("libc.so.6");
+dyn libc3 = ffi.load(libcName);
 assert(libc3 != null, "ffi library cleanup leaves the loader usable");
 assert(ffi.callInt(libc3.sym("strlen"), ["abcdef"]) == 6, "library reloaded after close still resolves symbols");
 libc3.close();

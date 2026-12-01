@@ -121,11 +121,11 @@ assert(unknownMsg.contains("Point"), "unknown struct field names the struct");
 // A parse error aborts the current unit before it can be caught, so the
 // duplicate literal is imported: the failure surfaces as a catchable
 // ParseError naming the duplicated field.
-dyn dupPath = "/tmp/sfpp_test36_dup_field.sfpp";
+dyn dupPath = "sfpp_test36_dup_field.sfpp";
 io.writeFile(dupPath, "struct Dup { a: int_32; }\ndyn d = Dup { a: 1, a: 2 };\n");
 dyn dupMsg = "";
 try {
-    import "/tmp/sfpp_test36_dup_field.sfpp";
+    import "sfpp_test36_dup_field.sfpp";
 } catch (e) {
     dupMsg = e["message"];
 }
@@ -133,11 +133,11 @@ io.deleteFile(dupPath);
 assert(dupMsg.contains("Duplicate field 'a'"), "duplicate struct field names the field");
 
 // --- 9. malformed literal keeps a literal-specific message ------------
-dyn badPath = "/tmp/sfpp_test36_bad_literal.sfpp";
+dyn badPath = "sfpp_test36_bad_literal.sfpp";
 io.writeFile(badPath, "struct Bad { a: int_32; }\ndyn b = Bad { a: 1 2 };\n");
 dyn badMsg = "";
 try {
-    import "/tmp/sfpp_test36_bad_literal.sfpp";
+    import "sfpp_test36_bad_literal.sfpp";
 } catch (e) {
     badMsg = e["message"];
 }
@@ -145,11 +145,11 @@ io.deleteFile(badPath);
 assert(badMsg.contains("struct literal"), "malformed struct literal names the construct");
 
 // A missing colon must not fall back to the generic statement error either.
-dyn colonPath = "/tmp/sfpp_test36_no_colon.sfpp";
+dyn colonPath = "sfpp_test36_no_colon.sfpp";
 io.writeFile(colonPath, "struct Bad { a: int_32; }\ndyn b = Bad { a 1 };\n");
 dyn colonMsg = "";
 try {
-    import "/tmp/sfpp_test36_no_colon.sfpp";
+    import "sfpp_test36_no_colon.sfpp";
 } catch (e) {
     colonMsg = e["message"];
 }
